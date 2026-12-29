@@ -1,0 +1,8 @@
+| Input 1 | Input 2     | Result |
+| ------- | ----------- | ------ |
+| -1      | "standard"  | THROWS ArgumentOutOfRangeException: Amount must not be negative. (Parameter 'amount') |
+| -1      | "vip\|gold" | THROWS ArgumentOutOfRangeException: Amount must not be negative. (Parameter 'amount') |
+| 0       | "standard"  | 0 |
+| 0       | "vip\|gold" | 0.0 |
+| 12.50   | "standard"  | 12.50 |
+| 12.50   | "vip\|gold" | 11.25 |
