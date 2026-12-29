@@ -3,6 +3,9 @@
     <ProjectReference Include="../Tabularasa.Domain/Tabularasa.Domain.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Tabularasa.Data.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Dapper" />
   </ItemGroup>
 </Project>
