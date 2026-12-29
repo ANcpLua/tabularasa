@@ -4,6 +4,12 @@ Zwölf kurze Kapitel für den Clean-Room-Neubau — kein Dokumentations-Friedhof
 Arbeitsseiten mit konkreten Klärungsfragen. Die C4-Ebenen landen direkt in den passenden Kapiteln
 (Kontext in `03`, Container & Komponenten in `05`, Verteilung in `07`).
 
+**C4-Regel (geprüft am 2026-12-29 mit Mermaid `11.17.2` aus Forgejo `17.0.5`, hell & dunkel):**
+C4 immer als `flowchart` mit Typ in Worten (`[Person]`, `[System]`, `[Container: Technik]`,
+`[Komponente: Technik]`, `[Fremdes System]`) zeichnen — nicht als `C4Context` oder `C4Container`,
+weil Mermaids C4-Syntax Beschriftungen über Kästen legt und im dunklen Thema kaum lesbar ist.
+Ebene 3 nur für den aktuell bearbeiteten Container, Ebene 4 übernimmt der Code.
+
 | Nr. | Kapitel | Zweck |
 | --- | --- | --- |
 | 01 | [Einführung & Qualitätsziele](01-ziele.md) | Fachliches Ziel und Top-4-Qualitätsziele |
