@@ -1,0 +1,25 @@
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cs,ps1,py}]
+indent_style = space
+indent_size = 4
+
+[*.{csproj,props,slnx,json,yml,yaml}]
+indent_style = space
+indent_size = 2
+
+# ASP.NET Core has no synchronization context, and a test has none either.
+[{src/Tabularasa.Api,tests}/**.cs]
+dotnet_diagnostic.CA2007.severity = none
+
+# A test is named like a sentence: What_HappensWhen.
+[tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none
+
+[src/Tabularasa.Client/Generated/**.cs]
+generated_code = true

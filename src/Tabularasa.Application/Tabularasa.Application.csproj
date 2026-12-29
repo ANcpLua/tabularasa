@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Tabularasa.Domain/Tabularasa.Domain.csproj" />
+  </ItemGroup>
+</Project>

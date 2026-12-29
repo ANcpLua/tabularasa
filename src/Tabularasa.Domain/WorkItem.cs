@@ -12,59 +12,86 @@ public sealed record WorkItem
     public const int MaxCodeLength = 32;
     public const int MaxTitleLength = 200;
 
-    public Guid Id { get; }
-    public string Code { get; }
-    public string Title { get; }
-    public WorkItemStatus Status { get; }
-    public DateTimeOffset CreatedUtc { get; }
-
-    private WorkItem(Guid id, string code, string title, WorkItemStatus status, DateTimeOffset createdUtc)
+    private WorkItem(Guid id, string code, string title, WorkItemStatus status, DateTimeOffset createdUtc, int version)
     {
         Id = id;
         Code = code;
         Title = title;
         Status = status;
         CreatedUtc = createdUtc;
+        Version = version;
     }
 
-    public static WorkItem Create(string code, string title, DateTimeOffset createdUtc)
+    public Guid Id { get; }
+
+    public string Code { get; }
+
+    public string Title { get; }
+
+    public WorkItemStatus Status { get; }
+
+    public DateTimeOffset CreatedUtc { get; }
+
+    /// <summary>Starts at 1 and grows with each change, so that nobody writes over a change they have not seen.</summary>
+    public int Version { get; }
+
+    /// <summary>The messages of each field that is not valid; empty when the input can become a work item.</summary>
+    public static IReadOnlyDictionary<string, string[]> Check(string? code, string? title)
     {
-        var normalizedCode = NormalizeRequired(code, MaxCodeLength, nameof(code));
-        var normalizedTitle = NormalizeRequired(title, MaxTitleLength, nameof(title));
-        return new WorkItem(Guid.CreateVersion7(), normalizedCode, normalizedTitle, WorkItemStatus.Open, createdUtc.ToUniversalTime());
+        var problems = new Dictionary<string, string[]>();
+        AddProblem(problems, nameof(Code), code, MaxCodeLength);
+        AddProblem(problems, nameof(Title), title, MaxTitleLength);
+        return problems;
     }
 
-    public static WorkItem Rehydrate(Guid id, string code, string title, WorkItemStatus status, DateTimeOffset createdUtc)
+    public static WorkItem Create(string code, string title, DateTimeOffset createdUtc) =>
+        Rehydrate(Guid.CreateVersion7(createdUtc), code, title, WorkItemStatus.Open, createdUtc, version: 1);
+
+    public static WorkItem Rehydrate(
+        Guid id, string code, string title, WorkItemStatus status, DateTimeOffset createdUtc, int version)
     {
         if (id == Guid.Empty)
         {
             throw new ArgumentException("Work item ID must not be empty.", nameof(id));
         }
 
-        var normalizedCode = NormalizeRequired(code, MaxCodeLength, nameof(code));
-        var normalizedTitle = NormalizeRequired(title, MaxTitleLength, nameof(title));
-        return new WorkItem(id, normalizedCode, normalizedTitle, status, createdUtc.ToUniversalTime());
-    }
-
-    public WorkItem TransitionTo(WorkItemStatus next)
-    {
-        if (Status == WorkItemStatus.Done && next == WorkItemStatus.Open)
+        ArgumentOutOfRangeException.ThrowIfLessThan(version, 1);
+        if (Check(code, title) is { Count: > 0 } problems)
         {
-            throw new InvalidOperationException("Completed work items cannot return directly to Open.");
+            throw new ArgumentException(string.Join(' ', problems.SelectMany(static p => p.Value)));
         }
 
-        return new WorkItem(Id, Code, Title, next, CreatedUtc);
+        return new WorkItem(id, code.Trim(), title.Trim(), status, createdUtc.ToUniversalTime(), version);
     }
 
-    private static string NormalizeRequired(string value, int maxLength, string paramName)
+    public bool CanMoveTo(WorkItemStatus newStatus) => (Status, newStatus) switch
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value, paramName);
-        var trimmed = value.Trim();
-        if (trimmed.Length > maxLength)
+        (WorkItemStatus.Done, WorkItemStatus.Open) => false,
+        _ => Enum.IsDefined(newStatus),
+    };
+
+    public WorkItem MoveTo(WorkItemStatus newStatus)
+    {
+        if (!CanMoveTo(newStatus))
         {
-            throw new ArgumentException($"Value must not exceed {maxLength} characters.", paramName);
+            throw new InvalidOperationException($"A work item cannot go from {Status} to {newStatus}.");
         }
 
-        return trimmed;
+        return new WorkItem(Id, Code, Title, newStatus, CreatedUtc, Version + 1);
+    }
+
+    private static void AddProblem(Dictionary<string, string[]> problems, string field, string? value, int maxLength)
+    {
+        string? problem = value?.Trim() switch
+        {
+            null or "" => $"{field} must not be empty.",
+            { Length: var length } when length > maxLength => $"{field} must not be longer than {maxLength} characters.",
+            _ => null,
+        };
+
+        if (problem is not null)
+        {
+            problems[field] = [problem];
+        }
     }
 }

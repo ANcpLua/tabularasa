@@ -1,0 +1,6 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/Parallel.cs" Link="Parallel.cs" />
+  </ItemGroup>
+</Project>

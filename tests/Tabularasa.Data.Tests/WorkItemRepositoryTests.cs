@@ -1,9 +1,7 @@
-using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using Tabularasa.Data;
 using Tabularasa.Domain;
-
-[assembly: Parallelize(Scope = ExecutionScope.MethodLevel)]
+using Tabularasa.Kit;
 
 namespace Tabularasa.Data.Tests;
 
@@ -11,7 +9,7 @@ namespace Tabularasa.Data.Tests;
 public sealed class WorkItemRepositoryTests : IDisposable
 {
     private readonly string _tempDir;
-    private readonly SqliteConnectionFactory _factory;
+    private readonly DbConnectionFactory _factory;
     private readonly SqlMigrationRunner _runner;
     private readonly WorkItemRepository _repository;
 
@@ -20,7 +18,9 @@ public sealed class WorkItemRepositoryTests : IDisposable
         _tempDir = Path.Combine(Path.GetTempPath(), $"tabularasa-tests-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDir);
         var dbPath = Path.Combine(_tempDir, "test.sqlite");
-        _factory = new SqliteConnectionFactory($"Data Source={dbPath};Pooling=False");
+        _factory = new DbConnectionFactory(
+            SqliteFactory.Instance, $"Data Source={dbPath};Pooling=False", SqlDialect.Sqlite,
+            static e => e is SqliteException { SqliteExtendedErrorCode: 1555 or 2067 });
         _runner = new SqlMigrationRunner(_factory, SqlDialect.Sqlite);
         _repository = new WorkItemRepository(_factory);
     }
@@ -43,8 +43,7 @@ public sealed class WorkItemRepositoryTests : IDisposable
         var firstRun = await _runner.ApplyMigrationsAsync(migrationsDir, TestContext.CancellationToken);
         var secondRun = await _runner.ApplyMigrationsAsync(migrationsDir, TestContext.CancellationToken);
 
-        Assert.HasCount(1, firstRun);
-        Assert.AreEqual("001_init.sql", firstRun[0]);
+        Assert.AreSequenceEqual(["001_init.sql", "002_work_item_version.sql"], firstRun);
         Assert.IsEmpty(secondRun);
     }
 
@@ -100,8 +99,8 @@ public sealed class WorkItemRepositoryTests : IDisposable
         await _runner.ApplySeedScriptsAsync(seedDir, TestContext.CancellationToken);
         await _runner.ApplySeedScriptsAsync(seedDir, TestContext.CancellationToken);
 
-        var openItems = await _repository.ListByStatusAsync(WorkItemStatus.Open, TestContext.CancellationToken);
-        var doneItems = await _repository.ListByStatusAsync(WorkItemStatus.Done, TestContext.CancellationToken);
+        var openItems = (await SearchAsync(new WorkItemFilter(WorkItemStatus.Open))).Items;
+        var doneItems = (await SearchAsync(new WorkItemFilter(WorkItemStatus.Done))).Items;
 
         Assert.HasCount(1, openItems);
         Assert.AreEqual("US-001", openItems[0].Code);
@@ -110,41 +109,68 @@ public sealed class WorkItemRepositoryTests : IDisposable
     }
 
     [TestMethod]
-    public async Task RepositoryRoundTripsUpdatesStatusAndEnforcesUniqueCode()
+    public async Task Repository_WritesReadsChangesAndDeletes()
     {
         await _runner.ApplyMigrationsAsync(FindRepoPath("sql", "migrations"), TestContext.CancellationToken);
+        var item = WorkItem.Create("US-100", "Erster Durchstich", new DateTimeOffset(2026, 12, 29, 18, 0, 0, TimeSpan.Zero));
 
-        var createdAt = new DateTimeOffset(2026, 12, 29, 18, 0, 0, TimeSpan.Zero);
-        var item = WorkItem.Create("US-100", "Erster sauberer Durchstich", createdAt);
-        await _repository.AddAsync(item, TestContext.CancellationToken);
-
-        var loaded = await _repository.GetByCodeAsync("US-100", TestContext.CancellationToken);
-        Assert.IsNotNull(loaded);
-        Assert.AreEqual(item, loaded);
+        Assert.IsTrue(await _repository.TryAddAsync(item, TestContext.CancellationToken));
+        Assert.AreEqual(item, await _repository.GetByIdAsync(item.Id, TestContext.CancellationToken));
+        Assert.AreEqual(item, await _repository.GetByCodeAsync("US-100", TestContext.CancellationToken));
         Assert.IsNull(await _repository.GetByCodeAsync("DOES-NOT-EXIST", TestContext.CancellationToken));
 
-        var updated = await _repository.UpdateStatusAsync(item.Id, WorkItemStatus.InProgress, TestContext.CancellationToken);
-        Assert.IsTrue(updated);
-        var reloaded = await _repository.GetByCodeAsync("US-100", TestContext.CancellationToken);
-        Assert.IsNotNull(reloaded);
-        Assert.AreEqual(WorkItemStatus.InProgress, reloaded.Status);
+        var moved = item.MoveTo(WorkItemStatus.InProgress);
+        Assert.IsTrue(await _repository.TryUpdateAsync(moved, TestContext.CancellationToken));
+        Assert.AreEqual(moved, await _repository.GetByIdAsync(item.Id, TestContext.CancellationToken));
+        Assert.IsFalse(await _repository.TryUpdateAsync(moved, TestContext.CancellationToken), "the same version twice");
 
-        var duplicate = WorkItem.Create("US-100", "Duplicate code must fail", createdAt);
-        await Assert.ThrowsExactlyAsync<SqliteException>(
-            () => _repository.AddAsync(duplicate, TestContext.CancellationToken));
+        Assert.IsTrue(await _repository.DeleteAsync(item.Id, TestContext.CancellationToken));
+        Assert.IsFalse(await _repository.DeleteAsync(item.Id, TestContext.CancellationToken));
     }
 
     [TestMethod]
-    public void DomainRejectsInvalidInputAndDoneToOpenTransition()
+    public async Task TryAdd_SaysNoToACodeThatIsTaken()
     {
-        var now = new DateTimeOffset(2026, 12, 29, 18, 0, 0, TimeSpan.Zero);
+        await _runner.ApplyMigrationsAsync(FindRepoPath("sql", "migrations"), TestContext.CancellationToken);
+        await _repository.TryAddAsync(WorkItem.Create("US-1", "a", DateTimeOffset.UnixEpoch), TestContext.CancellationToken);
 
-        Assert.ThrowsExactly<ArgumentException>(() => WorkItem.Create("   ", "Valid title", now));
-        Assert.ThrowsExactly<ArgumentException>(() => WorkItem.Create("US-1", "", now));
-
-        var done = WorkItem.Create("US-1", "Finish slice", now).TransitionTo(WorkItemStatus.Done);
-        Assert.ThrowsExactly<InvalidOperationException>(() => done.TransitionTo(WorkItemStatus.Open));
+        Assert.IsFalse(await _repository.TryAddAsync(
+            WorkItem.Create("US-1", "b", DateTimeOffset.UnixEpoch), TestContext.CancellationToken));
     }
+
+    [TestMethod]
+    [DataRow("100%", "US-1", DisplayName = "% is a percent sign and no wildcard")]
+    [DataRow("a_b", "US-2", DisplayName = "_ is an underscore and no wildcard")]
+    [DataRow("[x]", "US-3", DisplayName = "brackets are brackets")]
+    public async Task Search_FindsTheTextAsItWasTyped(string text, string expectedCode)
+    {
+        await _runner.ApplyMigrationsAsync(FindRepoPath("sql", "migrations"), TestContext.CancellationToken);
+        foreach (var (code, title) in new[] { ("US-1", "100% fertig"), ("US-2", "a_b"), ("US-3", "[x]"), ("US-4", "100 aXb x") })
+        {
+            await _repository.TryAddAsync(WorkItem.Create(code, title, DateTimeOffset.UnixEpoch), TestContext.CancellationToken);
+        }
+
+        Assert.AreEqual(expectedCode, Assert.ContainsSingle((await SearchAsync(new WorkItemFilter(Text: text))).Items).Code);
+    }
+
+    [TestMethod]
+    public async Task Search_ReturnsOnePageAndTheWholeCount()
+    {
+        await _runner.ApplyMigrationsAsync(FindRepoPath("sql", "migrations"), TestContext.CancellationToken);
+        for (var i = 1; i <= 5; i++)
+        {
+            await _repository.TryAddAsync(
+                WorkItem.Create($"US-{i}", "t", DateTimeOffset.UnixEpoch.AddDays(i)), TestContext.CancellationToken);
+        }
+
+        var page = await SearchAsync(new WorkItemFilter(), new PageRequest(2, 2));
+
+        Assert.AreSequenceEqual(["US-3", "US-4"], page.Items.Select(static item => item.Code));
+        Assert.AreEqual(5, page.TotalCount);
+    }
+
+    private Task<Page<WorkItem>> SearchAsync(WorkItemFilter filter, PageRequest? page = null) =>
+        _repository.SearchAsync(filter, page ?? new PageRequest(), TestContext.CancellationToken);
 
     private static string FindRepoPath(params string[] segments)
     {
@@ -160,15 +186,5 @@ public sealed class WorkItemRepositoryTests : IDisposable
         }
 
         throw new DirectoryNotFoundException("Could not locate tabularasa.slnx above test output directory.");
-    }
-
-    private sealed class SqliteConnectionFactory(string connectionString) : IDbConnectionFactory
-    {
-        public async Task<DbConnection> OpenConnectionAsync(CancellationToken cancellationToken = default)
-        {
-            var connection = new SqliteConnection(connectionString);
-            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-            return connection;
-        }
     }
 }

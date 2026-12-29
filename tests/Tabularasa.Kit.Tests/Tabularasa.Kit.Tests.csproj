@@ -1,0 +1,8 @@
+<Project Sdk="MSTest.Sdk">
+  <PropertyGroup>
+    <MSTestAnalysisMode>Recommended</MSTestAnalysisMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Tabularasa.Kit/Tabularasa.Kit.csproj" />
+  </ItemGroup>
+</Project>
