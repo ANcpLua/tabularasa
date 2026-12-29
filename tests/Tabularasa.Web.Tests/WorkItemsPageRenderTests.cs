@@ -49,11 +49,27 @@ public sealed class WorkItemsPageRenderTests
         Assert.Contains("Suchen", html);
     }
 
+    // Bug caught: without its own sign-in the page hands everybody the rights of the account it runs under.
+    [TestMethod]
+    public async Task OutsideDevelopment_NobodySeesThePageWithoutSigningIn()
+    {
+        using var apiStub = new StubHttpMessageHandler(_ => throw new InvalidOperationException("The API must not be asked."));
+        await using var web = new WebFixture(apiStub) { EnvironmentName = "Production" };
+        web.UseKestrel(port: 0); // Windows sign-in needs a real connection, which the in-memory server has not.
+        using var http = web.CreateClient();
+
+        using var response = await http.GetAsync("/", TestContext.CancellationToken);
+
+        Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
     private sealed class WebFixture(StubHttpMessageHandler apiStub) : WebApplicationFactory<Program>
     {
+        public string EnvironmentName { get; init; } = "Development";
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            builder.UseEnvironment("Development");
+            builder.UseEnvironment(EnvironmentName);
             builder.UseSetting("Api:BaseUrl", "http://localhost:5080");
             builder.ConfigureServices(services =>
             {

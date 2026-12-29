@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authentication.Negotiate;
+using Microsoft.AspNetCore.Authorization;
 using Tabularasa.Client;
 using Tabularasa.Web;
 using Tabularasa.Web.Components;
@@ -15,11 +17,25 @@ if (string.IsNullOrWhiteSpace(apiBaseUrl))
 builder.Services.AddTabularasaClient(new Uri(apiBaseUrl));
 builder.Services.AddTransient<WorkItemsPageModel>();
 
+// The API sees the account this program runs under and not the person at the screen, so the door is here too.
+if (!builder.Environment.IsDevelopment())
+{
+    builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme).AddNegotiate();
+    builder.Services.AddAuthorizationBuilder()
+        .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+}
+
 var app = builder.Build();
 
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/error", createScopeForErrors: true);
+}
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseAuthentication();
+    app.UseAuthorization();
 }
 
 app.UseAntiforgery();
