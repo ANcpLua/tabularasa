@@ -21,14 +21,10 @@ dotnet new bereich --name WartungsVertrag --plural WartungsVertraege
 
 | Eingabe | Typ / Klasse | Variable / Fehlercode | SQL-Tabelle | HTTP-Route |
 | --- | --- | --- | --- | --- |
-| `Kunde` / `Kunden` | `Kunde` / `KundenController` | `kunden` / `kunde.*` | `"kunden"` | `api/kunden` |
-| `WartungsVertrag` / `WartungsVertraege` | `WartungsVertrag` / `WartungsVertraegeController` | `wartungsVertraege` / `wartungs_vertrag.*` | `"wartungs_vertraege"` | `api/wartungs-vertraege` |
-| `Order` / `Order` | `Order` / `OrderController` | `order` / `order.*` | `"order"` | `api/order` |
+| `Kunde` / `Kunden` | `Kunde` / `KundenController` | `kunden` / `kunde.*` | `kunden` | `api/kunden` |
+| `WartungsVertrag` / `WartungsVertraege` | `WartungsVertrag` / `WartungsVertraegeController` | `wartungsVertraege` / `wartungs_vertrag.*` | `wartungs_vertraege` | `api/wartungs-vertraege` |
 
-Tabellennamen stehen in doppelten Anführungszeichen (ANSI-SQL; getestet gegen SQLite, Standard in
-PostgreSQL und SQL Server mit `QUOTED_IDENTIFIER ON` — Ziel-Datenbank bei Bedarf gegenprüfen),
-damit auch SQL-Schlüsselwörter wie `order` oder `group` gültiges SQL ergeben.
-Umlaute oder Kleinbuchstaben am Anfang werden abgelehnt, ohne Dateien anzulegen.
+Umlaute, ein kleiner Anfangsbuchstabe und SQL-Schlüsselwörter als Tabellenname (`Order`, `User`) werden abgelehnt, ohne eine Datei anzulegen.
 
 ## 2. Eine Zeile in `Program.cs` registrieren
 
@@ -83,9 +79,12 @@ Arbeite von innen nach außen; der Compiler zeigt dir bei jedem Schritt fehlende
 
 ## Vorlage aktuell halten
 
-`templates/bereich/` wird aus dem lebenden Vorbild `WorkItem` erzeugt — nicht von Hand pflegen:
+`templates/bereich/` ist eine Kopie der WorkItem-Dateien. Hast du WorkItem verbessert, bekommt der nächste Bereich das auch:
 
 ```powershell
-python scripts/build_template.py          # Vorlage aus WorkItem neu erzeugen
-python scripts/build_template.py --check  # Prüft auf Abweichung (Exit 1 bei Drift)
+python scripts/build_template.py          # kopiert
+python scripts/build_template.py --check  # Exit 1, wenn die Kopie veraltet ist
 ```
+
+Die Migration der Vorlage (`MIGRATION_STAMP_work_items.sql`) wird von Hand gepflegt. Passt sie nicht mehr zum Repository, schlagen die Tests in
+`tests/test_template.py` fehl: Sie legen in einer Kopie der Lösung zwei Bereiche an, bauen und testen sie.

@@ -9,14 +9,14 @@ namespace Tabularasa.Api.Infrastructure;
 
 public static class AuthPolicies
 {
-    /// <summary>Example policy showing role-based authorization on a destructive action.</summary>
-    public const string DeleteWorkItems = "DeleteWorkItems";
+    /// <summary>Who may delete. Every area uses it on its delete; one that needs more gets a policy of its own.</summary>
+    public const string Delete = "Delete";
 }
 
 public static class AuthRoles
 {
-    /// <summary>Example role name; with Windows Authentication (Negotiate), replace with the real Windows/AD group.</summary>
-    public const string WorkItemAdmin = "WorkItemAdmin";
+    /// <summary>With Windows sign-in this is the name of a Windows group: put the real one here.</summary>
+    public const string Administrator = "Administrator";
 }
 
 internal static class AuthSetup
@@ -28,7 +28,7 @@ internal static class AuthSetup
         // Nothing answers without a sign-in unless it says so with [AllowAnonymous].
         services.AddAuthorizationBuilder()
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
-            .AddPolicy(AuthPolicies.DeleteWorkItems, static policy => policy.RequireRole(AuthRoles.WorkItemAdmin));
+            .AddPolicy(AuthPolicies.Delete, static policy => policy.RequireRole(AuthRoles.Administrator));
 
         return services;
     }
@@ -68,7 +68,7 @@ internal sealed class DevelopmentAuthentication(
         var claims = new[]
         {
             new Claim(ClaimTypes.Name, "developer"),
-            new Claim(ClaimTypes.Role, AuthRoles.WorkItemAdmin),
+            new Claim(ClaimTypes.Role, AuthRoles.Administrator),
         };
         var identity = new ClaimsIdentity(claims, Scheme.Name);
         return Task.FromResult(AuthenticateResult.Success(

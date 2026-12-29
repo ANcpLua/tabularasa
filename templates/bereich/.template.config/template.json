@@ -34,6 +34,9 @@
     },
     "camel": {
       "identifier": "firstLowerCaseInvariant"
+    },
+    "identity": {
+      "identifier": "identity"
     }
   },
   "symbols": {
@@ -107,12 +110,30 @@
       "datatype": "bool",
       "parameters": {
         "source": "plural",
-        "pattern": "^[A-Z][A-Za-z0-9]*$"
+        "pattern": "^(?!(Order|Group|User|Table|Index|Key|Plan|Case|Check|Values|Rows|Grant|Transaction)$)[A-Z][A-Za-z0-9]*$"
       }
     },
     "bothValid": {
       "type": "computed",
       "value": "(singularValid && pluralValid)"
+    },
+    "pluralProse": {
+      "type": "derived",
+      "valueSource": "plural",
+      "valueTransform": "identity",
+      "replaces": "work items"
+    },
+    "singularProse": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "identity",
+      "replaces": "work item"
+    },
+    "singularProseUpper": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "identity",
+      "replaces": "Work item"
     }
   },
   "sources": [
@@ -152,7 +173,7 @@
       "description": "Ungueltiger Bereichsname (--name oder --plural).",
       "manualInstructions": [
         {
-          "text": "Verwende ASCII-PascalCase ohne Umlaute oder Sonderzeichen (ae/oe/ue/ss statt ä/ö/ü/ß, erster Buchstabe gross — z. B. --name WartungsVertrag --plural WartungsVertraege)."
+          "text": "Verwende ASCII-PascalCase ohne Umlaute oder Sonderzeichen (ae/oe/ue/ss statt ä/ö/ü/ß, erster Buchstabe gross), z. B. --name WartungsVertrag --plural WartungsVertraege. Der Plural wird der Tabellenname: Ein SQL-Schluesselwort wie Order geht nicht, Orders geht."
         }
       ],
       "continueOnError": false

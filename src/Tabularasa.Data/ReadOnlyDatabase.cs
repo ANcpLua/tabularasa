@@ -13,7 +13,7 @@ public sealed class ReadOnlyDatabase
 {
     private static readonly HashSet<string> s_forbiddenKeywords = new(StringComparer.OrdinalIgnoreCase)
     {
-        "INSERT", "UPDATE", "DELETE", "MERGE", "REPLACE",
+        "INSERT", "UPDATE", "DELETE", "MERGE",
         "CREATE", "ALTER", "DROP", "TRUNCATE",
         "GRANT", "REVOKE", "DENY",
         "EXEC", "EXECUTE", "CALL",
@@ -106,7 +106,7 @@ public sealed class ReadOnlyDatabase
 
         string? firstKeyword = null;
         var sawSemicolon = false;
-        var previousWasDot = false;
+        var previousIsNamePrefix = false;
         var i = 0;
 
         while (i < sql.Length)
@@ -143,7 +143,7 @@ public sealed class ReadOnlyDatabase
             if (c == ';')
             {
                 sawSemicolon = true;
-                previousWasDot = false;
+                previousIsNamePrefix = false;
                 i++;
                 continue;
             }
@@ -156,7 +156,7 @@ public sealed class ReadOnlyDatabase
                 }
 
                 i = SkipQuoted(sql, i, c == '[' ? ']' : c);
-                previousWasDot = false;
+                previousIsNamePrefix = false;
                 continue;
             }
 
@@ -180,13 +180,13 @@ public sealed class ReadOnlyDatabase
 
                     firstKeyword = token;
                 }
-                else if (!previousWasDot && s_forbiddenKeywords.Contains(token))
+                else if (!previousIsNamePrefix && s_forbiddenKeywords.Contains(token))
                 {
                     throw new InvalidOperationException(
                         $"Read-only queries cannot contain '{token}'.");
                 }
 
-                previousWasDot = false;
+                previousIsNamePrefix = false;
                 continue;
             }
 
@@ -195,7 +195,8 @@ public sealed class ReadOnlyDatabase
                 throw new InvalidOperationException("Read-only queries must start with SELECT or WITH.");
             }
 
-            previousWasDot = c == '.';
+            // After a dot stands a column and after @, : or $ a parameter: t.set and @update are names and no commands.
+            previousIsNamePrefix = c is '.' or '@' or ':' or '$';
             i++;
         }
 

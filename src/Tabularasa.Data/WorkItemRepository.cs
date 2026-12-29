@@ -108,15 +108,10 @@ public sealed class WorkItemRepository(IDbConnectionFactory connections) : IWork
         return (whereClause, parameters);
     }
 
-    internal static string BuildCountSql(string whereClause) =>
-        string.IsNullOrEmpty(whereClause)
-            ? "SELECT COUNT(*) FROM work_items"
-            : $"SELECT COUNT(*) FROM work_items {whereClause}";
+    internal static string BuildCountSql(string whereClause) => $"SELECT COUNT(*) FROM work_items {whereClause}";
 
     internal static string BuildPageSql(string whereClause, SqlDialect dialect) =>
-        string.IsNullOrEmpty(whereClause)
-            ? $"{SelectColumns} ORDER BY created_utc, code {SqlText.Page(dialect)}"
-            : $"{SelectColumns} {whereClause} ORDER BY created_utc, code {SqlText.Page(dialect)}";
+        $"{SelectColumns} {whereClause} ORDER BY created_utc, code {SqlText.Page(dialect)}";
 
     private async Task<int> ExecuteAsync(string sql, object parameters, CancellationToken cancellationToken)
     {

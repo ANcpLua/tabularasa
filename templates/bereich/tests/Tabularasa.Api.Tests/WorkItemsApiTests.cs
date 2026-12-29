@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using Tabularasa.Contracts;
 
@@ -11,10 +10,7 @@ namespace Tabularasa.Api.Tests;
 [TestClass]
 public sealed class WorkItemsApiTests : IDisposable
 {
-    private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter() },
-    };
+    private static readonly JsonSerializerOptions s_json = ProblemAssert.ApiJson;
 
     private readonly ApiFixture _api = new();
 
@@ -66,19 +62,5 @@ public sealed class WorkItemsApiTests : IDisposable
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
         var error = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(s_json, TestContext.CancellationToken);
         Assert.Contains("Code", error!.Errors.Keys);
-    }
-
-    [TestMethod]
-    public async Task OutsideDevelopment_NobodyGetsInWithoutSigningIn()
-    {
-        await using var production = new ApiFixture { EnvironmentName = "Production" };
-        production.UseKestrel(port: 0); // Windows sign-in needs a real connection, which the in-memory server has not.
-        using var http = production.CreateClient();
-
-        using var data = await http.GetAsync("/api/work-items", TestContext.CancellationToken);
-        using var health = await http.GetAsync("/health", TestContext.CancellationToken);
-
-        Assert.AreEqual(HttpStatusCode.Unauthorized, data.StatusCode);
-        Assert.AreEqual(HttpStatusCode.OK, health.StatusCode);
     }
 }

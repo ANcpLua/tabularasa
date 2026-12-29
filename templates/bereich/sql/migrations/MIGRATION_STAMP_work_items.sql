@@ -1,4 +1,4 @@
-CREATE TABLE "work_items" (
+CREATE TABLE work_items (
     id          VARCHAR(36)  NOT NULL PRIMARY KEY,
     code        VARCHAR(32)  NOT NULL UNIQUE,
     title       VARCHAR(200) NOT NULL,
@@ -7,4 +7,4 @@ CREATE TABLE "work_items" (
     version INT NOT NULL DEFAULT 1
 );
 
-CREATE INDEX idx_work_items_status ON "work_items" (status);
+CREATE INDEX idx_work_items_status ON work_items (status);

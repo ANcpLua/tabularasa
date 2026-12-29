@@ -11,7 +11,7 @@ namespace Tabularasa.Api.Controllers;
 
 /// <summary>HTTP in, HTTP out. What is allowed is decided in the service.</summary>
 [ApiController]
-[Route(ApiRoutes.WorkItems)]
+[Route("api/work-items")]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
 public sealed class WorkItemsController(IWorkItemService workItems) : ControllerBase
 {
@@ -64,7 +64,7 @@ public sealed class WorkItemsController(IWorkItemService workItems) : Controller
     }
 
     [HttpDelete("{id:guid}")]
-    [Authorize(Policy = AuthPolicies.DeleteWorkItems)]
+    [Authorize(Policy = AuthPolicies.Delete)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]

@@ -35,7 +35,7 @@ public sealed record WorkItem
     /// <summary>Starts at 1 and grows with each change, so that nobody writes over a change they have not seen.</summary>
     public int Version { get; }
 
-    /// <summary>The messages of each field that is not valid; empty when the input can become a WorkItem.</summary>
+    /// <summary>The messages of each field that is not valid; empty when the input can become a work item.</summary>
     public static IReadOnlyDictionary<string, string[]> Check(string? code, string? title)
     {
         var problems = new Dictionary<string, string[]>();
@@ -52,7 +52,7 @@ public sealed record WorkItem
     {
         if (id == Guid.Empty)
         {
-            throw new ArgumentException("WorkItem ID must not be empty.", nameof(id));
+            throw new ArgumentException("Work item ID must not be empty.", nameof(id));
         }
 
         ArgumentOutOfRangeException.ThrowIfLessThan(version, 1);
@@ -74,7 +74,7 @@ public sealed record WorkItem
     {
         if (!CanMoveTo(newStatus))
         {
-            throw new InvalidOperationException($"A WorkItem cannot go from {Status} to {newStatus}.");
+            throw new InvalidOperationException($"A work item cannot go from {Status} to {newStatus}.");
         }
 
         return new WorkItem(Id, Code, Title, newStatus, CreatedUtc, Version + 1);

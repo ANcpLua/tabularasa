@@ -37,6 +37,7 @@ namespace Tabularasa.Client.Api.WorkItems.Item.Status
         /// <param name="body">The request body</param>
         /// <param name="cancellationToken">Cancellation token to use when cancelling requests</param>
         /// <param name="requestConfiguration">Configuration for the request such as headers, query parameters, and middleware options.</param>
+        /// <exception cref="global::Tabularasa.Client.Models.ValidationProblemDetails">When receiving a 400 status code</exception>
         /// <exception cref="global::Tabularasa.Client.Models.ProblemDetails">When receiving a 401 status code</exception>
         /// <exception cref="global::Tabularasa.Client.Models.ProblemDetails">When receiving a 404 status code</exception>
         /// <exception cref="global::Tabularasa.Client.Models.ProblemDetails">When receiving a 409 status code</exception>
@@ -53,6 +54,7 @@ namespace Tabularasa.Client.Api.WorkItems.Item.Status
             var requestInfo = ToPutRequestInformation(body, requestConfiguration);
             var errorMapping = new Dictionary<string, ParsableFactory<IParsable>>
             {
+                { "400", global::Tabularasa.Client.Models.ValidationProblemDetails.CreateFromDiscriminatorValue },
                 { "401", global::Tabularasa.Client.Models.ProblemDetails.CreateFromDiscriminatorValue },
                 { "404", global::Tabularasa.Client.Models.ProblemDetails.CreateFromDiscriminatorValue },
                 { "409", global::Tabularasa.Client.Models.ProblemDetails.CreateFromDiscriminatorValue },

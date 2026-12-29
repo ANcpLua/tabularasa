@@ -66,7 +66,7 @@ public sealed class WorkItemService(IWorkItemRepository repository, TimeProvider
 
         if (!item.CanMoveTo(newStatus))
         {
-            return AppError.Conflict("work_item.status_not_allowed", $"A WorkItem cannot go from {item.Status} to {newStatus}.");
+            return AppError.Conflict("work_item.status_not_allowed", $"A work item cannot go from {item.Status} to {newStatus}.");
         }
 
         var moved = item.MoveTo(newStatus);
@@ -88,8 +88,8 @@ public sealed class WorkItemService(IWorkItemRepository repository, TimeProvider
         return id;
     }
 
-    private static AppError Missing(Guid id) => AppError.NotFound("work_item.not_found", $"There is no WorkItem {id}.");
+    private static AppError Missing(Guid id) => AppError.NotFound("work_item.not_found", $"There is no work item {id}.");
 
     private static AppError Stale(WorkItem item) => AppError.Conflict(
-        "work_item.changed_meanwhile", $"WorkItem '{item.Code}' was changed by someone else. Load it again.");
+        "work_item.changed_meanwhile", $"Work item '{item.Code}' was changed by someone else. Load it again.");
 }

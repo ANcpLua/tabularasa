@@ -23,8 +23,8 @@ public sealed class SqlServerSqlTests
     [TestMethod]
     public void AllMigrationAndSeedScripts_ParseAsValidTSql()
     {
-        var files = Directory.EnumerateFiles(WorkItemRepositoryContractTests.FindRepoPath("sql", "migrations"), "*.sql")
-            .Concat(Directory.EnumerateFiles(WorkItemRepositoryContractTests.FindRepoPath("sql", "seed"), "*.sql"))
+        var files = Directory.EnumerateFiles(DatabaseTestBase.FindRepoPath("sql", "migrations"), "*.sql")
+            .Concat(Directory.EnumerateFiles(DatabaseTestBase.FindRepoPath("sql", "seed"), "*.sql"))
             .OrderBy(static path => path, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 

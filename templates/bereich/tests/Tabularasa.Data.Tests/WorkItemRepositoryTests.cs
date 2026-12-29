@@ -1,92 +1,94 @@
-using Microsoft.Data.Sqlite;
-using Tabularasa.Data;
 using Tabularasa.Domain;
 using Tabularasa.Kit;
 
 namespace Tabularasa.Data.Tests;
 
-[TestClass]
-public sealed class WorkItemRepositoryTests : IDisposable
+/// <summary>The SQL of the repository, run against a real database.</summary>
+public abstract class WorkItemRepositoryTests : DatabaseTestBase
 {
-    private readonly string _tempDir;
-    private readonly DbConnectionFactory _factory;
-    private readonly SqlMigrationRunner _runner;
-    private readonly WorkItemRepository _repository;
-
-    public WorkItemRepositoryTests()
-    {
-        _tempDir = Path.Combine(Path.GetTempPath(), $"tabularasa-tests-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(_tempDir);
-        var dbPath = Path.Combine(_tempDir, "test.sqlite");
-        _factory = new DbConnectionFactory(
-            SqliteFactory.Instance, $"Data Source={dbPath};Pooling=False", SqlDialect.Sqlite,
-            static e => e is SqliteException { SqliteExtendedErrorCode: 1555 or 2067 });
-        _runner = new SqlMigrationRunner(_factory, SqlDialect.Sqlite);
-        _repository = new WorkItemRepository(_factory);
-    }
-
-    public TestContext TestContext { get; set; } = null!;
-
-    public void Dispose()
-    {
-        if (Directory.Exists(_tempDir))
-        {
-            Directory.Delete(_tempDir, recursive: true);
-        }
-    }
+    private WorkItemRepository Repository => new(Database.Factory);
 
     [TestMethod]
     public async Task Repository_WritesReadsChangesAndDeletes()
     {
-        await _runner.ApplyMigrationsAsync(FindRepoPath("sql", "migrations"), TestContext.CancellationToken);
+        await MigrateAsync();
         var item = WorkItem.Create("US-100", "Erster Durchstich", new DateTimeOffset(2026, 12, 29, 18, 0, 0, TimeSpan.Zero));
 
-        Assert.IsTrue(await _repository.TryAddAsync(item, TestContext.CancellationToken));
-        Assert.AreEqual(item, await _repository.GetByIdAsync(item.Id, TestContext.CancellationToken));
-        Assert.AreEqual(item, await _repository.GetByCodeAsync("US-100", TestContext.CancellationToken));
-        Assert.IsNull(await _repository.GetByCodeAsync("DOES-NOT-EXIST", TestContext.CancellationToken));
+        Assert.IsTrue(await Repository.TryAddAsync(item, TestContext.CancellationToken));
+        Assert.AreEqual(item, await Repository.GetByIdAsync(item.Id, TestContext.CancellationToken));
+        Assert.AreEqual(item, await Repository.GetByCodeAsync("US-100", TestContext.CancellationToken));
+        Assert.IsNull(await Repository.GetByCodeAsync("DOES-NOT-EXIST", TestContext.CancellationToken));
 
         var moved = item.MoveTo(WorkItemStatus.InProgress);
-        Assert.IsTrue(await _repository.TryUpdateAsync(moved, TestContext.CancellationToken));
-        Assert.AreEqual(moved, await _repository.GetByIdAsync(item.Id, TestContext.CancellationToken));
-        Assert.IsFalse(await _repository.TryUpdateAsync(moved, TestContext.CancellationToken), "the same version twice");
+        Assert.IsTrue(await Repository.TryUpdateAsync(moved, TestContext.CancellationToken));
+        Assert.AreEqual(moved, await Repository.GetByIdAsync(item.Id, TestContext.CancellationToken));
+        Assert.IsFalse(await Repository.TryUpdateAsync(moved, TestContext.CancellationToken), "the same version twice");
 
-        Assert.IsTrue(await _repository.DeleteAsync(item.Id, TestContext.CancellationToken));
-        Assert.IsFalse(await _repository.DeleteAsync(item.Id, TestContext.CancellationToken));
+        Assert.IsTrue(await Repository.DeleteAsync(item.Id, TestContext.CancellationToken));
+        Assert.IsFalse(await Repository.DeleteAsync(item.Id, TestContext.CancellationToken));
     }
 
     [TestMethod]
     public async Task TryAdd_SaysNoToACodeThatIsTaken()
     {
-        await _runner.ApplyMigrationsAsync(FindRepoPath("sql", "migrations"), TestContext.CancellationToken);
-        await _repository.TryAddAsync(WorkItem.Create("US-1", "a", DateTimeOffset.UnixEpoch), TestContext.CancellationToken);
+        await MigrateAsync();
+        await Repository.TryAddAsync(WorkItem.Create("US-1", "a", DateTimeOffset.UnixEpoch), TestContext.CancellationToken);
 
-        Assert.IsFalse(await _repository.TryAddAsync(
+        Assert.IsFalse(await Repository.TryAddAsync(
             WorkItem.Create("US-1", "b", DateTimeOffset.UnixEpoch), TestContext.CancellationToken));
     }
 
+    // Bug caught: PostgreSQL LIKE being case-sensitive (returning 0 hits for "erfass"), or unescaped %, _, [, \ wildcards.
     [TestMethod]
     [DataRow("100%", "US-1", DisplayName = "% is a percent sign and no wildcard")]
     [DataRow("a_b", "US-2", DisplayName = "_ is an underscore and no wildcard")]
     [DataRow("[x]", "US-3", DisplayName = "brackets are brackets")]
+    [DataRow(@"a\b", "US-6", DisplayName = "backslash is a literal backslash")]
+    [DataRow("erfass", "US-5", DisplayName = "search ignores letter case")]
     public async Task Search_FindsTheTextAsItWasTyped(string text, string expectedCode)
     {
-        await _runner.ApplyMigrationsAsync(FindRepoPath("sql", "migrations"), TestContext.CancellationToken);
-        foreach (var (code, title) in new[] { ("US-1", "100% fertig"), ("US-2", "a_b"), ("US-3", "[x]"), ("US-4", "100 aXb x") })
+        await MigrateAsync();
+        foreach (var (code, title) in new[]
         {
-            await _repository.TryAddAsync(WorkItem.Create(code, title, DateTimeOffset.UnixEpoch), TestContext.CancellationToken);
+            ("US-1", "100% fertig"),
+            ("US-2", "a_b"),
+            ("US-3", "[x]"),
+            ("US-4", "100 aXb x ab"),
+            ("US-5", "Erfassen"),
+            ("US-6", @"Pfad a\b"),
+        })
+        {
+            await Repository.TryAddAsync(WorkItem.Create(code, title, DateTimeOffset.UnixEpoch), TestContext.CancellationToken);
         }
 
         Assert.AreEqual(expectedCode, Assert.ContainsSingle((await SearchAsync(new WorkItemFilter(Text: text))).Items).Code);
     }
 
+    // Bug caught: dropping a filter predicate or joining conditions wrong when Status and Text are combined.
+    [TestMethod]
+    public async Task Search_CombinesStatusAndTextFilters()
+    {
+        await MigrateAsync();
+        var openMatch = WorkItem.Create("US-1", "Rechnung pruefen", DateTimeOffset.UnixEpoch);
+        var doneMatch = WorkItem.Create("US-2", "Rechnung buchen", DateTimeOffset.UnixEpoch.AddMinutes(1)).MoveTo(WorkItemStatus.Done);
+        var openOther = WorkItem.Create("US-3", "Lagerbestand", DateTimeOffset.UnixEpoch.AddMinutes(2));
+        await Repository.TryAddAsync(openMatch, TestContext.CancellationToken);
+        await Repository.TryAddAsync(doneMatch, TestContext.CancellationToken);
+        await Repository.TryAddAsync(openOther, TestContext.CancellationToken);
+
+        var page = await SearchAsync(new WorkItemFilter(WorkItemStatus.Open, "rechnung"));
+
+        Assert.AreEqual(1, page.TotalCount);
+        Assert.AreEqual("US-1", Assert.ContainsSingle(page.Items).Code);
+    }
+
     [TestMethod]
     public async Task Search_ReturnsOnePageAndTheWholeCount()
     {
-        await _runner.ApplyMigrationsAsync(FindRepoPath("sql", "migrations"), TestContext.CancellationToken);
+        await MigrateAsync();
         for (var i = 1; i <= 5; i++)
         {
-            await _repository.TryAddAsync(
+            await Repository.TryAddAsync(
                 WorkItem.Create($"US-{i}", "t", DateTimeOffset.UnixEpoch.AddDays(i)), TestContext.CancellationToken);
         }
 
@@ -97,21 +99,25 @@ public sealed class WorkItemRepositoryTests : IDisposable
     }
 
     private Task<Page<WorkItem>> SearchAsync(WorkItemFilter filter, PageRequest? page = null) =>
-        _repository.SearchAsync(filter, page ?? new PageRequest(), TestContext.CancellationToken);
+        Repository.SearchAsync(filter, page ?? new PageRequest(), TestContext.CancellationToken);
+}
 
-    private static string FindRepoPath(params string[] segments)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "tabularasa.slnx")))
-            {
-                return Path.Combine([dir.FullName, .. segments]);
-            }
+[TestClass]
+public sealed class SqliteWorkItemRepositoryTests : WorkItemRepositoryTests
+{
+    internal override TestDatabase CreateDatabase() => new SqliteTestDatabase();
+}
 
-            dir = dir.Parent;
-        }
+[TestClass]
+[RequireEnvironmentVariable(TestDatabase.PostgresEnvVar)]
+public sealed class PostgresWorkItemRepositoryTests : WorkItemRepositoryTests
+{
+    internal override TestDatabase CreateDatabase() => new PostgresTestDatabase();
+}
 
-        throw new DirectoryNotFoundException("Could not locate tabularasa.slnx above test output directory.");
-    }
+[TestClass]
+[RequireEnvironmentVariable(TestDatabase.SqlServerEnvVar)]
+public sealed class SqlServerWorkItemRepositoryTests : WorkItemRepositoryTests
+{
+    internal override TestDatabase CreateDatabase() => new SqlServerTestDatabase();
 }

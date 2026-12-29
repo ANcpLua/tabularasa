@@ -6,7 +6,7 @@ ASP.NET Core Web-API (Controller, handgeschriebenes Mapping, Raw SQL mit Dapper,
 
 Ohne weitere Einrichtung startet die API im Profil `Development` gegen eine lokale SQLite-Datei (`tabularasa.local.db`),
 führt beim Start `sql/migrations/` und die synthetischen Testdaten aus `sql/seed/` aus und meldet Aufrufer fest als
-`developer` (mit der Beispiel-Rolle `WorkItemAdmin`) an:
+`developer` (mit der Beispiel-Rolle `Administrator`) an:
 
 ```powershell
 dotnet run --project src/Tabularasa.Api
@@ -64,11 +64,11 @@ Fehlende oder ungültige Einstellungen brechen den Start sofort mit einer Meldun
 
 ### Anmeldung & Rechte
 
-- **In `Development`:** fester Benutzer `developer` mit Rolle `WorkItemAdmin`.
+- **In `Development`:** fester Benutzer `developer` mit Rolle `Administrator`.
 - **Außerhalb von `Development`:** immer Windows-Anmeldung (`Negotiate`). Der Entwickler-Zugang ist dort nicht
   registriert und lässt sich auch über Konfiguration (`Authentication:DefaultScheme` usw.) nicht einschalten.
-- **Beispiel-Policy:** `DELETE /api/work-items/{id}` verlangt die Policy `AuthPolicies.DeleteWorkItems` (Rolle
-  `AuthRoles.WorkItemAdmin`). Unter Windows-Anmeldung prüft `RequireRole` die Windows-/AD-Gruppen — der echte
+- **Beispiel-Policy:** `DELETE /api/work-items/{id}` verlangt die Policy `AuthPolicies.Delete` (Rolle
+  `AuthRoles.Administrator`). Unter Windows-Anmeldung prüft `RequireRole` die Windows-/AD-Gruppen — der echte
   Gruppenname ist noch **offen**.
 
 ## So kommt ein neuer Controller dazu

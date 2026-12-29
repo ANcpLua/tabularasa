@@ -49,6 +49,7 @@ namespace Tabularasa.Client.Api.WorkItems
         /// <returns>A <see cref="global::Tabularasa.Client.Models.WorkItemPageDto"/></returns>
         /// <param name="cancellationToken">Cancellation token to use when cancelling requests</param>
         /// <param name="requestConfiguration">Configuration for the request such as headers, query parameters, and middleware options.</param>
+        /// <exception cref="global::Tabularasa.Client.Models.ValidationProblemDetails">When receiving a 400 status code</exception>
         /// <exception cref="global::Tabularasa.Client.Models.ProblemDetails">When receiving a 401 status code</exception>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -62,6 +63,7 @@ namespace Tabularasa.Client.Api.WorkItems
             var requestInfo = ToGetRequestInformation(requestConfiguration);
             var errorMapping = new Dictionary<string, ParsableFactory<IParsable>>
             {
+                { "400", global::Tabularasa.Client.Models.ValidationProblemDetails.CreateFromDiscriminatorValue },
                 { "401", global::Tabularasa.Client.Models.ProblemDetails.CreateFromDiscriminatorValue },
             };
             return await RequestAdapter.SendAsync<global::Tabularasa.Client.Models.WorkItemPageDto>(requestInfo, global::Tabularasa.Client.Models.WorkItemPageDto.CreateFromDiscriminatorValue, errorMapping, cancellationToken).ConfigureAwait(false);

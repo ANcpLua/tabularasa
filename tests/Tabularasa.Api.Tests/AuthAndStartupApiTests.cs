@@ -14,9 +14,9 @@ public sealed class AuthAndStartupApiTests
 {
     public TestContext TestContext { get; set; } = null!;
 
-    /// <summary>Catches missing [Authorize(Policy = AuthPolicies.DeleteWorkItems)] on WorkItemsController.Delete.</summary>
+    /// <summary>Catches missing [Authorize(Policy = AuthPolicies.Delete)] on WorkItemsController.Delete.</summary>
     [TestMethod]
-    public async Task Delete_WithoutWorkItemAdminRole_Returns403ProblemDetailsAndKeepsItem()
+    public async Task Delete_WithoutAdministratorRole_Returns403ProblemDetailsAndKeepsItem()
     {
         await using var api = new ApiFixture
         {

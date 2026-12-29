@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Tabularasa.Api.Infrastructure;
 using Tabularasa.Api.Mapping;
@@ -11,12 +12,12 @@ namespace Tabularasa.Api.Controllers;
 /// <summary>HTTP in, HTTP out. What is allowed is decided in the service.</summary>
 [ApiController]
 [Route("api/work-items")]
-[Produces("application/json")]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
 public sealed class WorkItemsController(IWorkItemService workItems) : ControllerBase
 {
     [HttpGet]
-    [ProducesResponseType<WorkItemPageDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<WorkItemPageDto>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     public async Task<ActionResult<WorkItemPageDto>> Search(
         [FromQuery] WorkItemStatusDto? status,
         [FromQuery] string? text,
@@ -30,7 +31,7 @@ public sealed class WorkItemsController(IWorkItemService workItems) : Controller
     }
 
     [HttpGet("{id:guid}")]
-    [ProducesResponseType<WorkItemDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<WorkItemDto>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
     public async Task<ActionResult<WorkItemDto>> Get(Guid id, CancellationToken cancellationToken)
     {
@@ -39,7 +40,7 @@ public sealed class WorkItemsController(IWorkItemService workItems) : Controller
     }
 
     [HttpPost]
-    [ProducesResponseType<WorkItemDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<WorkItemDto>(StatusCodes.Status201Created, "application/json")]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
     public async Task<ActionResult<WorkItemDto>> Create(CreateWorkItemRequest request, CancellationToken cancellationToken)
@@ -50,7 +51,8 @@ public sealed class WorkItemsController(IWorkItemService workItems) : Controller
     }
 
     [HttpPut("{id:guid}/status")]
-    [ProducesResponseType<WorkItemDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<WorkItemDto>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
     public async Task<ActionResult<WorkItemDto>> ChangeStatus(
@@ -62,7 +64,9 @@ public sealed class WorkItemsController(IWorkItemService workItems) : Controller
     }
 
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = AuthPolicies.Delete)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
     public async Task<ActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {

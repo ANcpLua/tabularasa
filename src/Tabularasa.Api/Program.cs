@@ -2,9 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Tabularasa.Api;
 using Tabularasa.Api.Infrastructure;
-using Tabularasa.Application;
-using Tabularasa.Data;
-using Tabularasa.Domain;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -18,8 +15,7 @@ builder.Services.AddApiAuth(builder.Environment);
 builder.Services.AddDatabase();
 
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<IWorkItemRepository, WorkItemRepository>();
-builder.Services.AddSingleton<IWorkItemService, WorkItemService>();
+builder.Services.AddWorkItems();
 
 var app = builder.Build();
 
