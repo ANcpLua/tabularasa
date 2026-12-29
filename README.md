@@ -40,8 +40,8 @@ Sign in to the **Antigravity App** with your company account and connect `git` /
 
 ### Phase 2 — Clean-Slate Build & Self-Regulating Releases
 
-1. Mark each `BR-xxx` (`Übernehmen` / `Neu denken` / `Weglassen`) and fill the lean 6-chapter target
-   architecture under `docs/arc42/`.
+1. Mark each `BR-xxx` (`Übernehmen` / `Neu denken` / `Weglassen`) and fill the lean 12-chapter arc42 target
+   architecture under [docs/arc42/README.md](docs/arc42/README.md).
 2. Start a clean local test DB:
    ```powershell
    Copy-Item docker\.env.example docker\.env
@@ -71,7 +71,7 @@ tabularasa/
 │   └── release.py                # FIFO-10 changelog mutator + VERSION + annotated git tag
 ├── workflows/discovery-prompt.md # Read-only mud scan prompt (ignores comments)
 ├── docs/ist-inventar/            # 5 structured legacy-discovery templates
-├── docs/arc42/                   # 6 lean architecture chapters + ADR template
+├── docs/arc42/                   # 12 lean arc42 chapters + C4 views + ADR template
 ├── docker/                       # Local MSSQL & PostgreSQL compose files
 ├── sql/migrations/ & sql/seed/   # Idempotent Raw SQL schema & synthetic test data
 ├── src/
