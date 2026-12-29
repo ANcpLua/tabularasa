@@ -27,4 +27,9 @@ Harte Regeln:
    offenen Entscheidungsspalte (`[ ] Übernehmen | [ ] Neu denken | [ ] Weglassen`) für die Neubau-Besprechung.
 6. DIAGRAMME: Erstelle in `01-kontext.md` und `03-workflows.md` kompakte Mermaid-Diagramme, die in
    Forgejo nativ rendern.
+7. KOMPILIERTE DLLs STATT MANUELLEM DECOMPILER: Wenn Legacy-Projekte wegen fehlender kommerzieller
+   UI-/Drittanbieter-Pakete nicht kompilieren, aber gebaute DLLs oder `packages`/`bin`-Artefakte
+   vorliegen, inspiziere Typen, Methoden und Paket-APIs read-only per `ref` (`RefTrace`):
+   `ref assembly <dll>`, `ref reflection <dll>`, `ref shapes <dll>`, `ref packages <project>`,
+   `ref api <package> <version>` — immer mit Beleg und Version.
 ```

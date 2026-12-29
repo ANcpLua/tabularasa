@@ -7,13 +7,16 @@ replaceable local Docker test database and private Forgejo hosting.
 
 1. **Read-only on any legacy codebase ("mud").** Never edit, refactor, or run `dotnet build` on a broken
    legacy checkout. Ignore all comments (missing or misleading); extract facts exclusively from real code
-   paths, types, conditionals, and SQL queries, always citing `file:line`.
+   paths, types, conditionals, and SQL queries, always citing `file:line`. When legacy projects do not
+   compile due to missing proprietary packages, inspect existing compiled DLLs and package APIs read-only
+   with `ref` (`RefTrace`: `ref assembly`, `ref reflection`, `ref shapes`, `ref api`).
 2. **Clean-room new code.** Do not leak legacy table or column names into `Tabularasa.Domain`. Keep the
    domain pure (zero database or UI packages).
 3. **No Entity Framework.** Data access uses parameterized Raw SQL + Dapper over `IDbConnectionFactory`
    and idempotent numbered `.sql` files in `sql/migrations/` + `sql/seed/`.
 4. **Never commit secrets or real company/customer data.** Only synthetic test data belongs in `sql/seed/`.
-5. **Forgejo, not GitHub.** Use plain `git` locally and `tea` (or Forgejo REST API) for remote PRs/issues.
+5. **Forgejo, not GitHub.** Use plain `git` locally and the Forgejo plugin (`forge.py` / `forgejo-runner`) or
+   `tea` for remote PRs, CI runs, and issues.
 
 ## Self-regulating versioning & FIFO-10 changelog contract
 
