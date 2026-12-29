@@ -29,3 +29,10 @@ docker/.env
 # OS
 .DS_Store
 Thumbs.db
+
+# Per-developer local agent memory (never committed)
+CLAUDE.local.md
+GEMINI.local.md
+MEMORY.local.md
+*.local.md
+.agent/memory.local.md

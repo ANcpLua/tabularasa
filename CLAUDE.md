@@ -1,0 +1,24 @@
+# tabularasa — Agent Contract (Claude Code)
+
+Clean-slate C#/.NET workspace (Blazor + ASP.NET Core + Raw SQL/Dapper, no Entity Framework) backed by a
+replaceable local test database (Podman/Docker) and private Forgejo hosting.
+
+## Operating rules
+
+1. **Read-only on any legacy codebase ("mud").** Never edit, refactor, or run `dotnet build` on a broken
+   legacy checkout. Ignore comments; derive facts from real code paths, SQL queries, `.xaml` files, and
+   read-only `ref` (`RefTrace`) inspection of compiled DLLs, always citing `file:line`.
+2. **Clean-room new code.** Keep `Tabularasa.Domain` pure (zero database or UI dependencies). Prefer KISS,
+   SOLID, interface-centered C# with zero compiler/analyzer warnings (`TreatWarningsAsErrors=true`).
+3. **No Entity Framework.** Data access uses parameterized Raw SQL + Dapper over `IDbConnectionFactory`
+   and idempotent numbered `.sql` files in `sql/migrations/` + `sql/seed/`.
+4. **Never commit secrets or real company/customer data.** Only synthetic test data belongs in `sql/seed/`.
+5. **CHANGELOG & Forgejo Wiki.** Keep `CHANGELOG.md` capped at 10 entries (FIFO: prepend newest, drop oldest
+   past 10 via `python scripts/release.py`) and mirror key team docs to the repository's Forgejo Wiki.
+
+# Additional Instructions
+- git workflow @docs/git-instructions.md
+
+# Individual Preferences
+- @~/.claude/my-project-instructions.md
+- Per-developer local memory files (`CLAUDE.local.md`, `GEMINI.local.md`, `*.local.md`) are `.gitignore`d.

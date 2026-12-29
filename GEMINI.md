@@ -28,8 +28,18 @@ Do **not** bump the version or tag on every push. Everyday commits stay untagged
 - `0.x.Y` (patch) — bug fixes, SQL/UI polish, or doc/test corrections on an already tagged scope.
 - `1.0.0` — first production cutover against the real target database.
 
-**Agent duty:** Run `python3 scripts/release.py --status` after completing a slice or once >= 5 non-trivial
+**Agent duty:** Run `python scripts/release.py --status` after completing a slice or once >= 5 non-trivial
 commits have accumulated since the last tag, and proactively propose the next version (`minor` vs `patch`).
-Once Alexander approves, cut the release with `python3 scripts/release.py` (updates `VERSION`, prepends the
-entry to `CHANGELOG.md` keeping at most 10 releases via FIFO eviction, commits, tags `vX.Y.Z`, and pushes
-when `--push` is passed).
+Once approved, cut the release with `python scripts/release.py` (updates `VERSION`, prepends the entry to
+`CHANGELOG.md` keeping at most 10 releases via FIFO eviction, commits, tags `vX.Y.Z`, and pushes when
+`--push` is passed).
+
+## Additional Instructions
+
+- Git, FIFO-10 changelog, and Forgejo Wiki workflow: [docs/git-instructions.md](docs/git-instructions.md)
+- `src/` C# architecture contract: [src/CLAUDE.md](src/CLAUDE.md)
+
+## Individual Preferences
+
+- Keep per-developer notes and personal memory in a gitignored local file (`GEMINI.local.md`,
+  `CLAUDE.local.md`, or `*.local.md`) so each developer has their own memory without polluting the repository.
