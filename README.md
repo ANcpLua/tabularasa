@@ -8,13 +8,23 @@ private **Forgejo**).
 
 ### Phase 0 — Idempotent Windows 11 Bootstrap
 
+On a fresh Windows 11 laptop (`pwsh` is not installed yet and Windows PowerShell 5.1 blocks scripts by default):
+
 ```powershell
-pwsh -File .\scripts\bootstrap.ps1
-# Optional: add Microsoft Kiota if external/non-Blazor API clients are needed
-pwsh -File .\scripts\bootstrap.ps1 -IncludeKiota
+winget install --id Git.Git -e
+# Open a new PowerShell window so git is on PATH
+git clone https://github.com/ANcpLua/tabularasa.git
+cd tabularasa
+powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap.ps1
+# Optional: add Microsoft Kiota or choose Docker Desktop / no container runtime:
+# powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap.ps1 -IncludeKiota -ContainerRuntime podman
 ```
 
-Sign in to the **Antigravity App** with your company account and connect `git` / `tea` to private Forgejo.
+`-ExecutionPolicy Bypass` applies to that single run only. The script installs `Git`, `PowerShell 7` (`pwsh`),
+`.NET 11 SDK`, `Python 3`, `uv`, `tea`, `Podman` (free default; pass `-ContainerRuntime docker|none` to change),
+and `RefTrace` (`ref`).
+
+Sign in to the **Antigravity App** with your company account and connect `git` / `forge.py` / `tea` to private Forgejo.
 
 ### Phase 1 — Read-Only Legacy Discovery (No Build, Ignore Comments)
 
@@ -35,8 +45,8 @@ Sign in to the **Antigravity App** with your company account and connect `git` /
 2. Start a clean local test DB:
    ```powershell
    Copy-Item docker\.env.example docker\.env
-   docker compose --env-file docker\.env -f docker\compose.mssql.yml up -d
-   # Or PostgreSQL:
+   podman compose --env-file docker\.env -f docker\compose.mssql.yml up -d
+   # Or PostgreSQL / Docker:
    # docker compose --env-file docker\.env -f docker\compose.postgres.yml up -d
    ```
 3. Build and test the C# solution + release script tests:

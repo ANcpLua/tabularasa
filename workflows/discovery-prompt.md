@@ -27,9 +27,14 @@ Harte Regeln:
    offenen Entscheidungsspalte (`[ ] Übernehmen | [ ] Neu denken | [ ] Weglassen`) für die Neubau-Besprechung.
 6. DIAGRAMME: Erstelle in `01-kontext.md` und `03-workflows.md` kompakte Mermaid-Diagramme, die in
    Forgejo nativ rendern.
-7. KOMPILIERTE DLLs STATT MANUELLEM DECOMPILER: Wenn Legacy-Projekte wegen fehlender kommerzieller
-   UI-/Drittanbieter-Pakete nicht kompilieren, aber gebaute DLLs oder `packages`/`bin`-Artefakte
+7. KOMPILIERTE DLLs & XAML STATT MANUELLEM DECOMPILER: Wenn Legacy-Projekte wegen fehlender
+   kommerzieller UI-/Drittanbieter-Pakete nicht kompilieren, aber gebaute DLLs oder `packages`/`bin`-Artefakte
    vorliegen, inspiziere Typen, Methoden und Paket-APIs read-only per `ref` (`RefTrace`):
-   `ref assembly <dll>`, `ref reflection <dll>`, `ref shapes <dll>`, `ref packages <project>`,
-   `ref api <package> <version>` — immer mit Beleg und Version.
+   - `ref assembly <dll>`, `ref reflection <dll>`, `ref shapes <dll>`, `ref packages <project>`,
+     `ref api <package> <version>` — immer mit Beleg und Version.
+   - `ref layers <alte.dll> --forbid '*=><HerstellerNamespace>*'` listet jede Klasse und Methode, die
+     eine kostenpflichtige Drittanbieter-Bibliothek aufruft — auch wenn deren DLL selbst fehlt. Exit-Code
+     `1` bedeutet dabei Treffer gefunden (gewünschter Befund, kein Fehler).
+   - UI-Fenster und genutzte Drittanbieter-Steuerelemente stehen im `.xaml`: direkt aus den `.xaml`-Dateien
+     inventarisieren und zählen, ohne irgendetwas zu bauen.
 ```

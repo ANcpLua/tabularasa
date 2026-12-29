@@ -3,7 +3,7 @@
     Idempotent Windows 11 workstation bootstrap for the tabularasa workflow.
 .DESCRIPTION
     Checks and installs missing free tools via winget and .NET global tools (including RefTrace `ref`)
-    without overwriting existing configuration. Safe to run repeatedly.
+    without overwriting existing configuration. Safe to run repeatedly from Windows PowerShell 5.1 or pwsh 7.
 #>
 [CmdletBinding()]
 param(
@@ -23,14 +23,49 @@ function Test-CommandExists {
     return $null -ne (Get-Command $Name -ErrorAction SilentlyContinue)
 }
 
+function Test-Python3Ready {
+    if (-not (Test-CommandExists 'python')) {
+        return $false
+    }
+    $prevEap = $ErrorActionPreference
+    try {
+        # Windows ships a python.exe Store alias that Get-Command finds; verify a real Python 3 runtime.
+        $ErrorActionPreference = 'Continue'
+        $out = (& python --version 2>&1) -join ' '
+        return ($LASTEXITCODE -eq 0) -and ($out -match '^Python 3\.')
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+
+function Refresh-SessionPath {
+    if ($env:OS -ne 'Windows_NT') {
+        return
+    }
+    $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+    $userPath    = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $parts = @($machinePath, $userPath) | Where-Object { $_ }
+    if ($parts.Count -gt 0) {
+        $env:Path = $parts -join ';'
+    }
+}
+
 function Ensure-WingetPackage {
     param(
         [Parameter(Mandatory)][string]$Id,
         [Parameter(Mandatory)][string]$DisplayName,
-        [string]$ProbeCommand = ''
+        [string]$ProbeCommand = '',
+        [scriptblock]$ReadyCheck = $null
     )
 
-    if ($ProbeCommand -and (Test-CommandExists $ProbeCommand)) {
+    if ($ReadyCheck) {
+        if (& $ReadyCheck) {
+            Write-Host "[ok] $DisplayName already on PATH ($ProbeCommand)" -ForegroundColor Green
+            return
+        }
+    } elseif ($ProbeCommand -and (Test-CommandExists $ProbeCommand)) {
         Write-Host "[ok] $DisplayName already on PATH ($ProbeCommand)" -ForegroundColor Green
         return
     }
@@ -72,6 +107,10 @@ function Ensure-DotNetTool {
         return
     }
 
+    if (-not (Test-CommandExists 'dotnet')) {
+        throw "dotnet is not on PATH yet. Open a new terminal window and re-run .\scripts\bootstrap.ps1."
+    }
+
     Write-Host "[install] $DisplayName ($PackageId)..." -ForegroundColor Cyan
     dotnet tool install --global $PackageId
     if ($LASTEXITCODE -ne 0) {
@@ -88,23 +127,26 @@ if ($SkipDocker) {
 }
 
 $packages = @(
-    @{ Id = 'Git.Git';                 Name = 'Git';            Cmd = 'git' }
-    @{ Id = 'Microsoft.PowerShell';    Name = 'PowerShell 7';   Cmd = 'pwsh' }
-    @{ Id = 'Microsoft.DotNet.SDK.11'; Name = '.NET 11 SDK';    Cmd = 'dotnet' }
-    @{ Id = 'astral-sh.uv';            Name = 'uv (Python)';    Cmd = 'uv' }
-    @{ Id = 'Gitea.tea';               Name = 'tea (Forgejo)';  Cmd = 'tea' }
-    @{ Id = 'Python.Python.3.13';      Name = 'Python 3';       Cmd = 'python' }
+    @{ Id = 'Git.Git';                 Name = 'Git';            Cmd = 'git';    Check = $null }
+    @{ Id = 'Microsoft.PowerShell';    Name = 'PowerShell 7';   Cmd = 'pwsh';   Check = $null }
+    @{ Id = 'Microsoft.DotNet.SDK.11'; Name = '.NET 11 SDK';    Cmd = 'dotnet'; Check = $null }
+    @{ Id = 'astral-sh.uv';            Name = 'uv (Python)';    Cmd = 'uv';     Check = $null }
+    @{ Id = 'Gitea.tea';               Name = 'tea (Forgejo)';  Cmd = 'tea';    Check = $null }
+    @{ Id = 'Python.Python.3.13';      Name = 'Python 3';       Cmd = 'python'; Check = { Test-Python3Ready } }
 )
 
 switch ($ContainerRuntime) {
-    'podman' { $packages += @{ Id = 'RedHat.Podman';        Name = 'Podman';         Cmd = 'podman' } }
-    'docker' { $packages += @{ Id = 'Docker.DockerDesktop'; Name = 'Docker Desktop'; Cmd = 'docker' } }
+    'podman' { $packages += @{ Id = 'RedHat.Podman';        Name = 'Podman';         Cmd = 'podman'; Check = $null } }
+    'docker' { $packages += @{ Id = 'Docker.DockerDesktop'; Name = 'Docker Desktop'; Cmd = 'docker'; Check = $null } }
     'none'   { Write-Host '[skip] Container runtime installation skipped.' -ForegroundColor Yellow }
 }
 
 foreach ($pkg in $packages) {
-    Ensure-WingetPackage -Id $pkg.Id -DisplayName $pkg.Name -ProbeCommand $pkg.Cmd
+    Ensure-WingetPackage -Id $pkg.Id -DisplayName $pkg.Name -ProbeCommand $pkg.Cmd -ReadyCheck $pkg.Check
 }
+
+# Reload Machine + User PATH so tools just installed by winget (such as dotnet) are visible in this window.
+Refresh-SessionPath
 
 if (-not $SkipRefTrace) {
     Ensure-DotNetTool -PackageId 'RefTrace' -CommandName 'ref' -DisplayName 'RefTrace (ref CLI)'
@@ -116,7 +158,8 @@ if ($IncludeKiota) {
 
 Write-Host ''
 Write-Host 'Next manual steps (once per machine):' -ForegroundColor Cyan
-Write-Host '  1. Install & sign in to Google Antigravity App (https://antigravity.google/download)'
-Write-Host '  2. Enable long Git paths: git config --global core.longpaths true'
-Write-Host '  3. Connect Forgejo: git ls-remote <your-forgejo-repo> (or tea login add)'
-Write-Host '  4. Copy docker\.env.example -> docker\.env and start your local test DB (podman compose / docker compose)'
+Write-Host '  1. Open a new PowerShell 7 (pwsh) window so all newly installed tools are on PATH'
+Write-Host '  2. Install & sign in to Google Antigravity App (https://antigravity.google/download)'
+Write-Host '  3. Enable long Git paths: git config --global core.longpaths true'
+Write-Host '  4. Connect Forgejo: git ls-remote <your-forgejo-repo> (or tea login add)'
+Write-Host '  5. Copy docker\.env.example -> docker\.env and start your local test DB (podman compose / docker compose)'
