@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Kiota.Abstractions.Authentication;
 using Microsoft.Kiota.Http.HttpClientLibrary;
 using Tabularasa.Client;
@@ -13,6 +16,12 @@ public sealed class ApiFixture : WebApplicationFactory<Program>
 
     public string EnvironmentName { get; init; } = "Development";
 
+    public IReadOnlyDictionary<string, string?> Settings { get; init; } = new Dictionary<string, string?>();
+
+    public Action<IServiceCollection>? ConfigureTestServices { get; init; }
+
+    public LogCollector? Logs { get; init; }
+
     public TabularasaClient CreateApiClient() =>
         new(new HttpClientRequestAdapter(new AnonymousAuthenticationProvider(), httpClient: CreateClient()));
 
@@ -23,11 +32,33 @@ public sealed class ApiFixture : WebApplicationFactory<Program>
         builder.UseSetting("Database:ConnectionString", $"Data Source={_database};Pooling=False");
         builder.UseSetting("Database:MigrateAtStart", "true");
         builder.UseSetting("Database:SeedAtStart", "false");
+
+        foreach (var (key, value) in Settings)
+        {
+            builder.UseSetting(key, value);
+        }
+
+        if (Logs is not null)
+        {
+            builder.ConfigureLogging(logging =>
+            {
+                logging.SetMinimumLevel(LogLevel.Trace);
+                logging.AddProvider(Logs);
+            });
+        }
+
+        if (ConfigureTestServices is not null)
+        {
+            builder.ConfigureTestServices(ConfigureTestServices);
+        }
     }
 
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        File.Delete(_database);
+        if (File.Exists(_database))
+        {
+            File.Delete(_database);
+        }
     }
 }
