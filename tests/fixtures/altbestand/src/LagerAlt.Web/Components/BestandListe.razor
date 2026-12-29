@@ -1,0 +1,9 @@
+@* Kommentar: async void Ignoriert() {} und DateTime.Now *@
+<h3>Bestandsliste</h3>
+
+@code {
+    private async void NeuLaden()
+    {
+        await System.Threading.Tasks.Task.Yield();
+    }
+}
