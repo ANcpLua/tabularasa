@@ -1,0 +1,8 @@
+{
+  "Id": "<guid_1>",
+  "ParentId": "<guid_1>",
+  "Label": "Prüfung abgeschlossen",
+  "CreatedAt": "<date_1>",
+  "Elapsed": "<duration_1>",
+  "ExportPath": "<path_1>"
+}
