@@ -52,8 +52,7 @@
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
                 }
-              },
-              "application/json": { }
+              }
             }
           },
           "200": {
@@ -62,6 +61,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkItemPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
                 }
               }
             }
@@ -100,8 +109,7 @@
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
                 }
-              },
-              "application/json": { }
+              }
             }
           },
           "201": {
@@ -121,8 +129,7 @@
                 "schema": {
                   "$ref": "#/components/schemas/ValidationProblemDetails"
                 }
-              },
-              "application/json": { }
+              }
             }
           },
           "409": {
@@ -132,8 +139,7 @@
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
                 }
-              },
-              "application/json": { }
+              }
             }
           }
         }
@@ -163,8 +169,7 @@
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
                 }
-              },
-              "application/json": { }
+              }
             }
           },
           "200": {
@@ -184,8 +189,7 @@
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
                 }
-              },
-              "application/json": { }
+              }
             }
           }
         }
@@ -213,14 +217,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
                 }
-              },
-              "application/json": { }
+              }
             }
           },
           "204": {
-            "description": "No Content",
+            "description": "No Content"
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
-              "application/json": { }
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
             }
           },
           "404": {
@@ -230,8 +240,7 @@
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
                 }
-              },
-              "application/json": { }
+              }
             }
           }
         }
@@ -281,8 +290,7 @@
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
                 }
-              },
-              "application/json": { }
+              }
             }
           },
           "200": {
@@ -295,6 +303,16 @@
               }
             }
           },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not Found",
             "content": {
@@ -302,8 +320,7 @@
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
                 }
-              },
-              "application/json": { }
+              }
             }
           },
           "409": {
@@ -313,8 +330,7 @@
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
                 }
-              },
-              "application/json": { }
+              }
             }
           }
         }
