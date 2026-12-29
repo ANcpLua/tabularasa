@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json.schemastore.org/template",
+  "author": "tabularasa",
+  "classifications": [
+    "Web",
+    "API",
+    "Slice"
+  ],
+  "identity": "Tabularasa.Bereich",
+  "name": "Tabularasa Fachbereich",
+  "shortName": "bereich",
+  "description": "Legt einen vollstaendigen Fachbereich an (Contracts, Domain, Application, Data, Migration, Api, Tests).",
+  "tags": {
+    "language": "C#",
+    "type": "item"
+  },
+  "sourceName": "WorkItem",
+  "preferNameDirectory": false,
+  "forms": {
+    "kebab": {
+      "identifier": "kebabCase"
+    },
+    "dashToUnderscore": {
+      "identifier": "replace",
+      "pattern": "-",
+      "replacement": "_"
+    },
+    "snake": {
+      "identifier": "chain",
+      "steps": [
+        "kebab",
+        "dashToUnderscore"
+      ]
+    },
+    "camel": {
+      "identifier": "firstLowerCaseInvariant"
+    }
+  },
+  "symbols": {
+    "plural": {
+      "type": "parameter",
+      "datatype": "string",
+      "isRequired": true,
+      "description": "Plural in ASCII-PascalCase ohne Umlaute (z. B. Kunden, WartungsVertraege).",
+      "replaces": "WorkItems",
+      "fileRename": "WorkItems"
+    },
+    "pluralCamel": {
+      "type": "derived",
+      "valueSource": "plural",
+      "valueTransform": "camel",
+      "replaces": "workItems"
+    },
+    "singularCamel": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "camel",
+      "replaces": "workItem"
+    },
+    "pluralSnake": {
+      "type": "derived",
+      "valueSource": "plural",
+      "valueTransform": "snake",
+      "replaces": "work_items",
+      "fileRename": "work_items"
+    },
+    "singularSnake": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "snake",
+      "replaces": "work_item"
+    },
+    "pluralKebab": {
+      "type": "derived",
+      "valueSource": "plural",
+      "valueTransform": "kebab",
+      "replaces": "work-items"
+    },
+    "singularKebab": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "kebab",
+      "replaces": "work-item"
+    },
+    "migrationStamp": {
+      "type": "generated",
+      "generator": "now",
+      "replaces": "MIGRATION_STAMP",
+      "fileRename": "MIGRATION_STAMP",
+      "parameters": {
+        "format": "yyyyMMddHHmmss",
+        "utc": true
+      }
+    },
+    "singularValid": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "datatype": "bool",
+      "parameters": {
+        "source": "name",
+        "pattern": "^[A-Z][A-Za-z0-9]*$"
+      }
+    },
+    "pluralValid": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "datatype": "bool",
+      "parameters": {
+        "source": "plural",
+        "pattern": "^[A-Z][A-Za-z0-9]*$"
+      }
+    },
+    "bothValid": {
+      "type": "computed",
+      "value": "(singularValid && pluralValid)"
+    }
+  },
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "condition": "(!bothValid)",
+          "exclude": [
+            "**/*"
+          ]
+        }
+      ]
+    }
+  ],
+  "postActions": [
+    {
+      "condition": "(bothValid)",
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "description": "Bereich in src/Tabularasa.Api/Program.cs registrieren",
+      "applyFileRenamesToArgs": [
+        "executable"
+      ],
+      "args": {
+        "executable": "builder.Services.AddWorkItems();",
+        "args": ""
+      },
+      "manualInstructions": [
+        {
+          "text": "Fuege die Zeile unter 'Actual command' bei den Service-Registrierungen in src/Tabularasa.Api/Program.cs ein."
+        }
+      ],
+      "continueOnError": true
+    },
+    {
+      "condition": "(!bothValid)",
+      "actionId": "00000000-0000-0000-0000-000000000001",
+      "description": "Ungueltiger Bereichsname (--name oder --plural).",
+      "manualInstructions": [
+        {
+          "text": "Verwende ASCII-PascalCase ohne Umlaute oder Sonderzeichen (ae/oe/ue/ss statt ä/ö/ü/ß, erster Buchstabe gross — z. B. --name WartungsVertrag --plural WartungsVertraege)."
+        }
+      ],
+      "continueOnError": false
+    }
+  ]
+}
