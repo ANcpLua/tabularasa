@@ -59,12 +59,16 @@ Sign in to the **Antigravity App** with your company account and connect `git` /
    python scripts/release.py --status
    python scripts/release.py --bump minor --section Added --item "First vertical slice for work items" --push
    ```
+5. **Strict CI Review ([REVIEW.md](REVIEW.md)):** For week one without pull requests, run the Forgejo plugin's
+   `review.py` on every push to `main` so each commit gets a visible red/green status without blocking anyone.
+   Start with visibility first, and turn on branch protection (the lock) later once the team wants it.
 
 ## Solution Layout
 
 ```text
 tabularasa/
-├── GEMINI.md                     # Agent contract & self-regulating versioning rules
+├── GEMINI.md / CLAUDE.md         # Agent contracts & self-regulating versioning rules
+├── REVIEW.md                     # Strict Forgejo CI review rules (read from target branch)
 ├── VERSION / CHANGELOG.md        # Current version + FIFO-cap-10 changelog
 ├── scripts/
 │   ├── bootstrap.ps1             # Idempotent Windows 11 winget setup

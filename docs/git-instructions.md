@@ -5,7 +5,8 @@
 - Keep commits small, focused, and green locally (`dotnet test --solution tabularasa.slnx --configuration Release`)
   before pushing directly to `main`. (Open a feature branch + Forgejo pull request whenever you want explicit
   review on a larger change.)
-- Right after pushing, watch CI with `python forge.py read wait` (from the `forgejo` skill).
+- Right after pushing, watch CI with `python forge.py read wait` (from the `forgejo` skill). Automated review
+  rules live in [REVIEW.md](../REVIEW.md) (start with push-status visibility on `main`, add branch protection later).
 - Never commit secrets, connection strings, real customer/company data, or per-developer `*.local.md` memory files.
 
 ## Self-regulating SemVer & FIFO-10 `CHANGELOG.md`
