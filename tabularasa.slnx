@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Tabularasa.Domain/Tabularasa.Domain.csproj" />
+    <Project Path="src/Tabularasa.Data/Tabularasa.Data.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Tabularasa.Data.Tests/Tabularasa.Data.Tests.csproj" />
+  </Folder>
+</Solution>
