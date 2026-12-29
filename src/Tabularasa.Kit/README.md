@@ -25,7 +25,7 @@ oder eine bestimmte Datenbank.
 | Eindeutiges Datum lesen (ISO oder `dd.MM.yyyy`) | `TextInput.ParseDate` | `Result<DateOnly> date = TextInput.ParseDate("31.12.2026", "BookingDate");` |
 | Datum in bekanntem Altformat lesen | `TextInput.ParseDateExact` | `Result<DateOnly> date = TextInput.ParseDateExact("01/02/2026", "dd/MM/yyyy", "Date");` |
 | ISO-Zeitstempel nur mit expliziter Zeitzone lesen | `TextInput.ParseDateTimeOffset` | `Result<DateTimeOffset> ts = TextInput.ParseDateTimeOffset("2026-12-31T14:30:00+01:00");` |
-| Geld mit ausdrücklicher Rundungsregel runden | `Money.Round` | `var gross = Money.Round(net * 1.19m, MidpointRounding.AwayFromZero);` |
+| Geld mit ausdrücklicher Rundungsregel runden | `Money.Round` | `var gross = Money.Round(net * 1.20m, MidpointRounding.AwayFromZero);` |
 | Betrag gleichmäßig ohne Cent-Verlust aufteilen | `Money.Allocate(total, parts)` | `decimal[] installments = Money.Allocate(100.00m, 3);` |
 | Betrag nach Gewichten ohne Cent-Verlust verteilen | `Money.Allocate(total, weights)` | `decimal[] shares = Money.Allocate(10.00m, [10m, 20m, 30m]);` |
 | CSV nach RFC 4180 zeilenweise streamen | `Csv.Read` / `Csv.ReadAsync` | `await foreach (var row in Csv.ReadAsync(reader, ';', ct)) { ... }` |

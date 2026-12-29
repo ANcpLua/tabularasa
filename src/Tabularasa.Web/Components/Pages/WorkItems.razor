@@ -1,0 +1,177 @@
+@page "/"
+@page "/work-items"
+@rendermode InteractiveServer
+@implements IDisposable
+@inject WorkItemsPageModel Model
+
+<PageTitle>Aufgaben</PageTitle>
+
+@if (Model.ErrorMessage is not null)
+{
+    <div class="alert" role="alert" aria-live="polite">
+        <span>@Model.ErrorMessage</span>
+        @if (Model.ChangedMeanwhile)
+        {
+            <button type="button" disabled="@Model.IsBusy" @onclick="ReloadAsync">Neu laden</button>
+        }
+    </div>
+}
+
+<section aria-labelledby="create-heading">
+    <h2 id="create-heading">Neuer Eintrag</h2>
+    <form class="form-row" @onsubmit="CreateAsync" novalidate>
+        <div class="field">
+            <label for="new-code">Nummer</label>
+            <input id="new-code"
+                   type="text"
+                   @bind="Model.NewCode"
+                   aria-invalid="@(HasFieldError("Code") ? "true" : null)"
+                   aria-describedby="@(HasFieldError("Code") ? "new-code-error" : null)" />
+            @if (HasFieldError("Code"))
+            {
+                <div id="new-code-error" class="field-error" role="alert">
+                    @foreach (var message in Model.ErrorsFor("Code"))
+                    {
+                        <p>@message</p>
+                    }
+                </div>
+            }
+        </div>
+        <div class="field field-grow">
+            <label for="new-title">Titel</label>
+            <input id="new-title"
+                   type="text"
+                   @bind="Model.NewTitle"
+                   aria-invalid="@(HasFieldError("Title") ? "true" : null)"
+                   aria-describedby="@(HasFieldError("Title") ? "new-title-error" : null)" />
+            @if (HasFieldError("Title"))
+            {
+                <div id="new-title-error" class="field-error" role="alert">
+                    @foreach (var message in Model.ErrorsFor("Title"))
+                    {
+                        <p>@message</p>
+                    }
+                </div>
+            }
+        </div>
+        <button type="submit" class="primary" disabled="@Model.IsBusy">Anlegen</button>
+    </form>
+</section>
+
+<section aria-labelledby="list-heading">
+    <h2 id="list-heading">Liste</h2>
+    <form class="form-row" @onsubmit="SearchAsync">
+        <div class="field field-grow">
+            <label for="search-text">Suche</label>
+            <input id="search-text"
+                   type="search"
+                   placeholder="Nummer oder Titel"
+                   @bind="Model.SearchText" />
+        </div>
+        <div class="field">
+            <label for="search-status">Status</label>
+            <select id="search-status" @bind="Model.StatusFilter">
+                <option value="">Alle</option>
+                <option value="@WorkItemStatusDto.Open">Offen</option>
+                <option value="@WorkItemStatusDto.InProgress">In Arbeit</option>
+                <option value="@WorkItemStatusDto.Done">Erledigt</option>
+            </select>
+        </div>
+        <button type="submit" class="primary" disabled="@Model.IsBusy">Suchen</button>
+        <button type="button" disabled="@Model.IsBusy" @onclick="ResetSearchAsync">Zurücksetzen</button>
+    </form>
+
+    @if (Model.Items.Count == 0)
+    {
+        <p class="empty">Keine Einträge gefunden.</p>
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">Nummer</th>
+                    <th scope="col">Titel</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Erstellt</th>
+                    <th scope="col">Status ändern</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in Model.Items)
+                {
+                    <tr @key="item.Id">
+                        <td>@item.Code</td>
+                        <td>@item.Title</td>
+                        <td>@WorkItemsPageModel.StatusLabel(item.Status)</td>
+                        <td>@FormatDate(item.CreatedUtc)</td>
+                        <td>
+                            <div class="actions">
+                                @foreach (var next in WorkItemsPageModel.NextStatuses(item.Status))
+                                {
+                                    <button type="button"
+                                            disabled="@Model.IsBusy"
+                                            @onclick="() => ChangeStatusAsync(item, next)">
+                                        @WorkItemsPageModel.StatusLabel(next)
+                                    </button>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <nav class="pager" aria-label="Seiten">
+        <span>
+            Seite @Model.Page von @Model.TotalPages
+            (@Model.TotalCount @(Model.TotalCount == 1 ? "Eintrag" : "Einträge"))
+        </span>
+        <div class="actions">
+            <button type="button"
+                    disabled="@(Model.IsBusy || !Model.HasPreviousPage)"
+                    @onclick="PreviousPageAsync">
+                Zurück
+            </button>
+            <button type="button"
+                    disabled="@(Model.IsBusy || !Model.HasNextPage)"
+                    @onclick="NextPageAsync">
+                Weiter
+            </button>
+        </div>
+    </nav>
+</section>
+
+@code {
+    private static readonly CultureInfo s_german = CultureInfo.GetCultureInfo("de-DE");
+    private readonly CancellationTokenSource _disposed = new();
+
+    protected override Task OnInitializedAsync() => Model.LoadAsync(_disposed.Token);
+
+    private Task ReloadAsync() => Model.LoadAsync(_disposed.Token);
+
+    private Task CreateAsync() => Model.CreateAsync(_disposed.Token);
+
+    private Task SearchAsync() => Model.SearchAsync(_disposed.Token);
+
+    private Task ResetSearchAsync() => Model.ResetSearchAsync(_disposed.Token);
+
+    private Task ChangeStatusAsync(WorkItemDto item, WorkItemStatusDto status) =>
+        Model.ChangeStatusAsync(item, status, _disposed.Token);
+
+    private Task PreviousPageAsync() => Model.GoToPageAsync(Model.Page - 1, _disposed.Token);
+
+    private Task NextPageAsync() => Model.GoToPageAsync(Model.Page + 1, _disposed.Token);
+
+    private bool HasFieldError(string field) => Model.ErrorsFor(field).Count > 0;
+
+    private static string FormatDate(DateTimeOffset? value) =>
+        value?.ToLocalTime().ToString("dd.MM.yyyy HH:mm", s_german) ?? "";
+
+    public void Dispose()
+    {
+        _disposed.Cancel();
+        _disposed.Dispose();
+    }
+}

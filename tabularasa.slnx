@@ -8,6 +8,7 @@
     <Project Path="src/Tabularasa.Api/Tabularasa.Api.csproj" />
     <Project Path="src/Tabularasa.Client/Tabularasa.Client.csproj" />
     <Project Path="src/Tabularasa.Testing/Tabularasa.Testing.csproj" />
+    <Project Path="src/Tabularasa.Web/Tabularasa.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Tabularasa.Kit.Tests/Tabularasa.Kit.Tests.csproj" />
@@ -15,5 +16,6 @@
     <Project Path="tests/Tabularasa.Data.Tests/Tabularasa.Data.Tests.csproj" />
     <Project Path="tests/Tabularasa.Api.Tests/Tabularasa.Api.Tests.csproj" />
     <Project Path="tests/Tabularasa.Testing.Tests/Tabularasa.Testing.Tests.csproj" />
+    <Project Path="tests/Tabularasa.Web.Tests/Tabularasa.Web.Tests.csproj" />
   </Folder>
 </Solution>
