@@ -73,18 +73,11 @@ Fehlende oder ungültige Einstellungen brechen den Start sofort mit einer Meldun
 
 ## So kommt ein neuer Controller dazu
 
-Dateien in dieser Reihenfolge anlegen bzw. ergänzen (Vorlage: `WorkItems`):
+`dotnet new bereich --name Kunde --plural Kunden` legt alle Dateien an, [docs/neuer-bereich.md](../../docs/neuer-bereich.md) sagt, in welcher
+Reihenfolge du sie anpasst. In diesem Projekt sind es drei: der Controller (mit seiner Adresse), die Abbildung auf die Contracts in `Mapping/`
+und die Registrierung `AddKunden()`, die eine Zeile in `Program.cs` braucht.
 
-1. `sql/migrations/00N_<thema>.sql` — Schema anlegen (bestehende Migrationen nie ändern).
-2. `src/Tabularasa.Domain/<Thema>.cs` und `I<Thema>Repository.cs` — Fachmodell mit `Check(...)` und Repository-Port (ohne DB-/Web-Pakete).
-3. `src/Tabularasa.Data/<Thema>Repository.cs` — parametrisiertes Raw SQL mit Dapper über `IDbConnectionFactory`.
-4. `src/Tabularasa.Application/<Thema>Service.cs` — Anwendungsfall mit `Result<T>` / `Page<T>` statt Exceptions für erwartete Fehler.
-5. `src/Tabularasa.Contracts/<Thema>Contracts.cs` — schlanke Request-/Response-DTOs.
-6. `src/Tabularasa.Api/ApiRoutes.cs` — Routen-Konstante (`api/<thema>`) ergänzen.
-7. `src/Tabularasa.Api/Mapping/<Thema>Mapping.cs` — handgeschriebenes `ToDto` / `ToDomain`.
-8. `src/Tabularasa.Api/Controllers/<Thema>Controller.cs` — dünner `[ApiController]`, delegiert an den Service, mappt Fehler mit `this.ToActionResult(error)`, deklariert `[ProducesResponseType<...>]` und bei Bedarf `[Authorize(Policy = ...)]`.
-9. `src/Tabularasa.Api/Program.cs` — Repository und Service als Singleton registrieren.
-10. `tests/Tabularasa.Api.Tests/<Thema>ApiTests.cs` (plus Domain-, Application- und Data-Tests) — der Build aktualisiert `openapi/tabularasa.json` automatisch; danach bei Bedarf den Kiota-Client (`src/Tabularasa.Client`) neu erzeugen.
+Danach baut `dotnet build` die Datei `openapi/tabularasa.json` neu, und `scripts/update-client.ps1` erzeugt den Client dazu.
 
 ## IIS oder Windows-Dienst (offene Frage)
 

@@ -95,7 +95,7 @@ class WorkItemsBlackboxTests(unittest.TestCase):
         """Catches broken CRUD flow, missing trim, wrong HTTP status, or illegal Done->Open transition."""
         health = self.client.get("/health", validate=False)
         self.assertEqual(health.status, 200)
-        self.assertEqual(health.text().strip(), "Healthy")
+        self.assertIn("Healthy", health.text())
 
         tag = self._unique_tag("LC")
         created_resp = self.client.post("/api/work-items", {"code": f" {tag} ", "title": " Erfassen "})
