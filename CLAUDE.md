@@ -20,5 +20,5 @@ replaceable local test database (Podman/Docker) and private Forgejo hosting.
 - git workflow @docs/git-instructions.md
 
 # Individual Preferences
-- @~/.claude/my-project-instructions.md
-- Per-developer local memory files (`CLAUDE.local.md`, `GEMINI.local.md`, `*.local.md`) are `.gitignore`d.
+- @~/.claude/my-project-instructions.md (Claude asks once on first launch whether to load this file; declining keeps it off without asking again)
+- Project-specific personal notes for Claude Code go in `CLAUDE.local.md` (auto-loaded by Claude Code and `.gitignore`d). For Antigravity (`agy`), personal preferences belong in `~/.gemini/GEMINI.md` (loaded globally outside the repository).

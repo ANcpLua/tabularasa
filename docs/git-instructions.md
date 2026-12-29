@@ -33,6 +33,10 @@ Forgejo provides a Git-backed Wiki with native Mermaid rendering for every repos
 architecture (`docs/arc42/`), legacy inventory (`docs/ist-inventar/`), or cutting a release in `CHANGELOG.md`,
 sync the summary to the repository's Forgejo Wiki:
 
+- **Via `forge.py` (Forgejo plugin, recommended):**
+  ```powershell
+  python forge.py write wiki Changelog --file CHANGELOG.md
+  ```
+  Creates, updates, or leaves the page untouched when unchanged. Full wiki reference:
+  `skills/forgejo/references/wiki.md` in the Forgejo plugin.
 - **Via Git:** `git clone <forgejo-repo-url>.wiki.git` (offline-friendly, full Git history).
-- **Via Forgejo REST API (`forge.py`):** See `skills/forgejo/references/wiki.md` in the Forgejo plugin
-  (`GET/POST/PATCH /repos/{owner}/{repo}/wiki/...`, verified against Forgejo `17.0.5`).

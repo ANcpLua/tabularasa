@@ -41,5 +41,7 @@ Once approved, cut the release with `python scripts/release.py` (updates `VERSIO
 
 ## Individual Preferences
 
-- Keep per-developer notes and personal memory in a gitignored local file (`GEMINI.local.md`,
-  `CLAUDE.local.md`, or `*.local.md`) so each developer has their own memory without polluting the repository.
+- For Antigravity (`agy`), keep personal preferences and notes in your global `~/.gemini/GEMINI.md`
+  (always loaded outside the repository; `agy 1.6.5` does not auto-load `GEMINI.local.md`).
+- For Claude Code, project-scoped personal notes go in `CLAUDE.local.md` (auto-loaded and `.gitignore`d),
+  and `@~/.claude/my-project-instructions.md` prompts once on first launch (declining keeps it disabled).
