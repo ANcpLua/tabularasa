@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: "${DB_USER:-tabularasa}"
       POSTGRES_PASSWORD: "${DB_PASSWORD:-LocalDev_Passw0rd!}"
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - tabularasa_pg_data:/var/lib/postgresql/data
     healthcheck:

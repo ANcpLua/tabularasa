@@ -11,6 +11,14 @@ public static class SqlText
         _ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, "Unsupported SQL dialect."),
     };
 
+    /// <summary>Case-insensitive pattern match. PostgreSQL's <c>LIKE</c> is case-sensitive, so it uses <c>ILIKE</c>.</summary>
+    public static string Like(SqlDialect dialect) => dialect switch
+    {
+        SqlDialect.PostgreSql => "ILIKE",
+        SqlDialect.Sqlite or SqlDialect.SqlServer => "LIKE",
+        _ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, "Unsupported SQL dialect."),
+    };
+
     /// <summary>A pattern for <c>LIKE @Text ESCAPE '\'</c> that finds the text as it was typed, with its % and _.</summary>
     public static string Contains(string text)
     {

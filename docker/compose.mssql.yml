@@ -7,7 +7,7 @@ services:
       MSSQL_PID: "Developer"
       MSSQL_SA_PASSWORD: "${DB_PASSWORD:-LocalDev_Passw0rd!}"
     ports:
-      - "${DB_PORT:-1433}:1433"
+      - "${MSSQL_PORT:-1433}:1433"
     volumes:
       - tabularasa_mssql_data:/var/opt/mssql
     healthcheck:
