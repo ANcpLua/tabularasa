@@ -15,6 +15,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import urllib.parse
 
 SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 VALID_SECTIONS = ("Added", "Changed", "Fixed", "Removed")
@@ -146,6 +147,34 @@ def git(repo: pathlib.Path, *args: str, check: bool = True) -> subprocess.Comple
     )
 
 
+def is_github_remote(url: str) -> bool:
+    """Return True when `url` points to github.com (HTTPS, HTTP, SSH, or SCP syntax)."""
+    cleaned = url.strip()
+    scp_match = re.match(r"^[^@/\s]+@([^:/\s]+):", cleaned)
+    if scp_match:
+        host = scp_match.group(1).lower()
+    else:
+        host = (urllib.parse.urlsplit(cleaned).hostname or "").lower()
+    return host == "github.com" or host.endswith(".github.com")
+
+
+def check_push_remote(repo: pathlib.Path, *, allow_public: bool = False) -> str:
+    """Verify `origin` exists and block accidental pushes to public github.com unless `--public` is set."""
+    res = git(repo, "remote", "get-url", "--push", "origin", check=False)
+    push_url = res.stdout.strip()
+    if res.returncode != 0 or not push_url:
+        raise ValueError(
+            "remote 'origin' is not configured; add your private Forgejo remote first "
+            "(git remote add origin <forgejo-url>)"
+        )
+    if is_github_remote(push_url) and not allow_public:
+        raise ValueError(
+            f"refusing to push to public GitHub remote ({push_url}); "
+            "repoint 'origin' to your private Forgejo repository or pass --public explicitly"
+        )
+    return push_url
+
+
 def release_status(repo: pathlib.Path) -> dict[str, object]:
     version_file = repo / "VERSION"
     current = version_file.read_text(encoding="utf-8").strip() if version_file.exists() else "0.0.0"
@@ -173,6 +202,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-entries", type=int, default=10, help="Max releases retained in CHANGELOG.md.")
     parser.add_argument("--date", default=datetime.date.today().isoformat(), help="Release date YYYY-MM-DD.")
     parser.add_argument("--push", action="store_true", help="Push commit and tag to origin.")
+    parser.add_argument("--public", action="store_true", help="Explicitly allow --push to a github.com remote.")
     parser.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files or git.")
     parser.add_argument("--allow-dirty", action="store_true", help="Allow running with uncommitted changes.")
     return parser.parse_args(argv)
@@ -205,18 +235,24 @@ def main(argv: list[str] | None = None) -> int:
         print("release.py: working tree has uncommitted changes (commit first or pass --allow-dirty)", file=sys.stderr)
         return 1
 
-    current = str(info["current_version"])
-    next_ver = compute_next_version(current, args.bump)
-    tag_name = f"v{next_ver}"
+    try:
+        current = str(info["current_version"])
+        next_ver = compute_next_version(current, args.bump)
+        tag_name = f"v{next_ver}"
 
-    if git(repo, "rev-parse", "-q", "--verify", f"refs/tags/{tag_name}", check=False).returncode == 0:
-        print(f"release.py: tag {tag_name} already exists", file=sys.stderr)
+        if git(repo, "rev-parse", "-q", "--verify", f"refs/tags/{tag_name}", check=False).returncode == 0:
+            raise ValueError(f"tag {tag_name} already exists")
+
+        if args.push and not args.dry_run:
+            check_push_remote(repo, allow_public=args.public)
+
+        block = format_release_block(next_ver, args.date, {args.section: args.item})
+        changelog_path = repo / "CHANGELOG.md"
+        existing = changelog_path.read_text(encoding="utf-8") if changelog_path.exists() else ""
+        updated, evicted = update_changelog_text(existing, block, max_entries=args.max_entries)
+    except ValueError as err:
+        print(f"release.py: {err}", file=sys.stderr)
         return 1
-
-    block = format_release_block(next_ver, args.date, {args.section: args.item})
-    changelog_path = repo / "CHANGELOG.md"
-    existing = changelog_path.read_text(encoding="utf-8") if changelog_path.exists() else ""
-    updated, evicted = update_changelog_text(existing, block, max_entries=args.max_entries)
 
     if args.dry_run:
         print(f"[dry-run] {current} -> {next_ver} (tag {tag_name}, evicted={evicted})")

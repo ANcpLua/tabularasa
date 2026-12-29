@@ -15,8 +15,11 @@ replaceable local Docker test database and private Forgejo hosting.
 3. **No Entity Framework.** Data access uses parameterized Raw SQL + Dapper over `IDbConnectionFactory`
    and idempotent numbered `.sql` files in `sql/migrations/` + `sql/seed/`.
 4. **Never commit secrets or real company/customer data.** Only synthetic test data belongs in `sql/seed/`.
-5. **Forgejo, not GitHub.** Use plain `git` locally and the Forgejo plugin (`forge.py` / `forgejo-runner`) or
-   `tea` for remote PRs, CI runs, and issues.
+5. **Private Forgejo only — never push private work to public GitHub.** Before the first push in any clone,
+   run `git remote -v` and confirm `origin` points to the private Forgejo server (and `vorlage` has push
+   blocked to `GESPERRT-oeffentliches-GitHub`). `docs/ist-inventar/` and anything derived from a legacy
+   codebase never leave private Forgejo. Use plain `git` locally and the Forgejo plugin (`forge.py` /
+   `forgejo-runner`) or `tea` for remote PRs, CI runs, and issues.
 
 ## Self-regulating versioning & FIFO-10 changelog contract
 

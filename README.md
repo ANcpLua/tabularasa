@@ -15,14 +15,24 @@ winget install --id Git.Git -e
 # Open a new PowerShell window so git is on PATH
 git clone https://github.com/ANcpLua/tabularasa.git
 cd tabularasa
+
+# Immediately lock public GitHub template remote and switch origin to your private Forgejo repo
+git remote rename origin vorlage
+git remote set-url --push vorlage GESPERRT-oeffentliches-GitHub
+git remote add origin <Adresse-eures-privaten-Forgejo-Repos>
+git remote -v
+git push -u origin main
+
 powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap.ps1
 # Optional: add Microsoft Kiota or choose Docker Desktop / no container runtime:
 # powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap.ps1 -IncludeKiota -ContainerRuntime podman
 ```
 
-`-ExecutionPolicy Bypass` applies to that single run only. The script installs `Git`, `PowerShell 7` (`pwsh`),
-`.NET 11 SDK`, `Python 3`, `uv`, `tea`, `Podman` (free default; pass `-ContainerRuntime docker|none` to change),
-and `RefTrace` (`ref`).
+`bootstrap.ps1` also checks `origin` automatically before running `winget` and applies the `vorlage` push lock
+itself if you skip the remote commands above. `release.py --push` additionally refuses any `github.com` remote
+unless `--public` is passed explicitly. `-ExecutionPolicy Bypass` applies to that single run only. The script
+installs `Git`, `PowerShell 7` (`pwsh`), `.NET 11 SDK`, `Python 3`, `uv`, `tea`, `Podman` (free default; pass
+`-ContainerRuntime docker|none` to change), and `RefTrace` (`ref`).
 
 Sign in to the **Antigravity App** with your company account and connect `git` / `forge.py` / `tea` to private Forgejo.
 
