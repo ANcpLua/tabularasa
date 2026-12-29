@@ -4,13 +4,16 @@
 .DESCRIPTION
     First locks any public GitHub template origin (`github.com/ANcpLua/tabularasa`) to a push-blocked
     `vorlage` remote so private inventory/code can never be pushed publicly by mistake.
-    Then checks and installs missing free tools via winget and .NET global tools (including RefTrace `ref`)
-    without overwriting existing configuration. Safe to run repeatedly from Windows PowerShell 5.1 or pwsh 7.
+    Then checks for Git, .NET 10 SDK (or newer via `dotnet --list-sdks`), PowerShell 7, and Python 3.
+    No container runtime (Docker/Podman) is required by default because the API runs with SQLite.
+    If winget is missing, blocked, or lacks admin rights, the script does not abort; it finishes
+    checking all tools and prints how to install each missing tool without admin rights.
+    Compatible with Windows PowerShell 5.1 and PowerShell 7 (pwsh).
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('podman', 'docker', 'none')]
-    [string]$ContainerRuntime = 'podman',
+    [ValidateSet('none', 'podman', 'docker')]
+    [string]$ContainerRuntime = 'none',
     [switch]$SkipDocker,
     [switch]$SkipRefTrace,
     [switch]$IncludeKiota,
@@ -20,16 +23,40 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$script:MissingTools = New-Object System.Collections.ArrayList
+
+function Add-MissingTool {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$Id,
+        [Parameter(Mandatory)][string]$Hint
+    )
+    [void]$script:MissingTools.Add(@{ Name = $Name; Id = $Id; Hint = $Hint })
+}
+
 function Test-CommandExists {
     param([Parameter(Mandatory)][string]$Name)
     return $null -ne (Get-Command $Name -ErrorAction SilentlyContinue)
+}
+
+function Test-IsAdmin {
+    if ($env:OS -ne 'Windows_NT') {
+        return $false
+    }
+    try {
+        $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+        $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+        return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    } catch {
+        return $false
+    }
 }
 
 function Protect-TemplateOrigin {
     if (-not (Test-CommandExists 'git')) {
         return
     }
-    $repoRoot = Split-Path -Parent $PSScriptRoot
     $prevEap = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
@@ -94,6 +121,34 @@ function Test-Python3Ready {
     }
 }
 
+function Test-DotNetSdkReady {
+    param([int]$MinimumMajor = 10)
+    if (-not (Test-CommandExists 'dotnet')) {
+        return $false
+    }
+    $prevEap = $ErrorActionPreference
+    try {
+        # An older .NET 8 SDK already puts `dotnet` on PATH; inspect installed SDK versions explicitly.
+        $ErrorActionPreference = 'Continue'
+        $lines = @(& dotnet --list-sdks 2>$null)
+        if ($LASTEXITCODE -ne 0) {
+            return $false
+        }
+        foreach ($line in $lines) {
+            if ($line -match '^\s*(\d+)\.\d+\.\d+') {
+                if ([int]$Matches[1] -ge $MinimumMajor) {
+                    return $true
+                }
+            }
+        }
+        return $false
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+
 function Refresh-SessionPath {
     if ($env:OS -ne 'Windows_NT') {
         return
@@ -101,7 +156,7 @@ function Refresh-SessionPath {
     $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
     $userPath    = [Environment]::GetEnvironmentVariable('Path', 'User')
     $parts = @($machinePath, $userPath) | Where-Object { $_ }
-    if ($parts.Count -gt 0) {
+    if (@($parts).Count -gt 0) {
         $env:Path = $parts -join ';'
     }
 }
@@ -111,12 +166,14 @@ function Ensure-WingetPackage {
         [Parameter(Mandatory)][string]$Id,
         [Parameter(Mandatory)][string]$DisplayName,
         [string]$ProbeCommand = '',
-        [scriptblock]$ReadyCheck = $null
+        [scriptblock]$ReadyCheck = $null,
+        [bool]$SupportsUserScope = $false,
+        [Parameter(Mandatory)][string]$ManualHint
     )
 
     if ($ReadyCheck) {
         if (& $ReadyCheck) {
-            Write-Host "[ok] $DisplayName already on PATH ($ProbeCommand)" -ForegroundColor Green
+            Write-Host "[ok] $DisplayName ready ($ProbeCommand)" -ForegroundColor Green
             return
         }
     } elseif ($ProbeCommand -and (Test-CommandExists $ProbeCommand)) {
@@ -124,12 +181,28 @@ function Ensure-WingetPackage {
         return
     }
 
-    if (Test-CommandExists 'winget') {
-        $installed = winget list --id $Id --exact --accept-source-agreements 2>$null
+    if (-not (Test-CommandExists 'winget')) {
+        if ($DryRun) {
+            Write-Host "[dry-run] $DisplayName ($Id) missing; winget unavailable (manual install required)" -ForegroundColor Yellow
+        } else {
+            Write-Host "[missing] $DisplayName ($Id): winget not available" -ForegroundColor Yellow
+        }
+        Add-MissingTool -Name $DisplayName -Id $Id -Hint $ManualHint
+        return
+    }
+
+    $prevEap = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $installed = (& winget list --id $Id --exact --accept-source-agreements 2>$null) -join "`n"
         if ($LASTEXITCODE -eq 0 -and ($installed -match [regex]::Escape($Id))) {
             Write-Host "[ok] $DisplayName already installed ($Id)" -ForegroundColor Green
             return
         }
+    } catch {
+        # winget may be blocked by policy or offline; fall through to install/manual fallback.
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
 
     if ($DryRun) {
@@ -137,10 +210,30 @@ function Ensure-WingetPackage {
         return
     }
 
+    $wingetArgs = @(
+        'install', '--id', $Id, '--exact', '--silent',
+        '--accept-package-agreements', '--accept-source-agreements'
+    )
+    if ($SupportsUserScope -and ($env:OS -eq 'Windows_NT') -and (-not (Test-IsAdmin))) {
+        $wingetArgs += @('--scope', 'user')
+    }
+
     Write-Host "[install] $DisplayName ($Id)..." -ForegroundColor Cyan
-    winget install --id $Id --exact --silent --accept-package-agreements --accept-source-agreements
-    if ($LASTEXITCODE -ne 0) {
-        throw "winget install failed for $Id (exit $LASTEXITCODE)"
+    $prevEap = $ErrorActionPreference
+    $exitCode = 1
+    try {
+        $ErrorActionPreference = 'Continue'
+        & winget @wingetArgs
+        $exitCode = $LASTEXITCODE
+    } catch {
+        $exitCode = 1
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+
+    if ($exitCode -ne 0) {
+        Write-Host "[warn] winget install failed for $DisplayName ($Id, exit $exitCode); see manual steps below." -ForegroundColor Yellow
+        Add-MissingTool -Name $DisplayName -Id $Id -Hint $ManualHint
     }
 }
 
@@ -161,63 +254,177 @@ function Ensure-DotNetTool {
         return
     }
 
-    if (-not (Test-CommandExists 'dotnet')) {
-        throw "dotnet is not on PATH yet. Open a new terminal window and re-run .\scripts\bootstrap.ps1."
+    if (-not (Test-DotNetSdkReady)) {
+        Write-Host "[warn] $DisplayName skipped until .NET 10 SDK is on PATH." -ForegroundColor Yellow
+        Add-MissingTool -Name $DisplayName -Id $PackageId -Hint "After installing .NET 10 SDK, run: dotnet tool install --global $PackageId (optional; needs NuGet access)."
+        return
     }
 
     Write-Host "[install] $DisplayName ($PackageId)..." -ForegroundColor Cyan
-    dotnet tool install --global $PackageId
-    if ($LASTEXITCODE -ne 0) {
-        throw "dotnet tool install failed for $PackageId (exit $LASTEXITCODE)"
+    $prevEap = $ErrorActionPreference
+    $exitCode = 1
+    try {
+        $ErrorActionPreference = 'Continue'
+        & dotnet tool install --global $PackageId
+        $exitCode = $LASTEXITCODE
+    } catch {
+        $exitCode = 1
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+
+    if ($exitCode -ne 0) {
+        Write-Host "[warn] dotnet tool install failed for $PackageId (exit $exitCode); continuing." -ForegroundColor Yellow
+        Add-MissingTool -Name $DisplayName -Id $PackageId -Hint "Optional tool; run 'dotnet tool install --global $PackageId' once NuGet is reachable."
+    }
+}
+
+function Ensure-LocalDotNetTools {
+    $manifest = Join-Path $repoRoot '.config/dotnet-tools.json'
+    if (-not (Test-Path $manifest)) {
+        return
+    }
+
+    if ($DryRun) {
+        Write-Host '[dry-run] would restore local dotnet tools from .config/dotnet-tools.json (kiota)' -ForegroundColor Yellow
+        return
+    }
+
+    if (-not (Test-DotNetSdkReady)) {
+        Write-Host '[warn] Local dotnet tools (kiota) skipped until .NET 10 SDK is on PATH.' -ForegroundColor Yellow
+        Add-MissingTool -Name 'Local .NET tools (kiota)' -Id '.config/dotnet-tools.json' -Hint 'After installing .NET 10 SDK, run: dotnet tool restore (or scripts\pakete.ps1 -Use <folder> offline).'
+        return
+    }
+
+    Write-Host '[restore] Local dotnet tools (.config/dotnet-tools.json)...' -ForegroundColor Cyan
+    $prevEap = $ErrorActionPreference
+    $exitCode = 1
+    try {
+        $ErrorActionPreference = 'Continue'
+        Push-Location $repoRoot
+        try {
+            & dotnet tool restore
+            $exitCode = $LASTEXITCODE
+        } finally {
+            Pop-Location
+        }
+    } catch {
+        $exitCode = 1
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+
+    if ($exitCode -ne 0) {
+        Write-Host "[warn] dotnet tool restore failed (exit $exitCode); continuing." -ForegroundColor Yellow
+        Add-MissingTool -Name 'Local .NET tools (kiota)' -Id '.config/dotnet-tools.json' -Hint 'Run scripts\pakete.ps1 -Use <folder> when offline, then run: dotnet tool restore'
     }
 }
 
 # Step 0 (before winget): lock public GitHub template origin so accidental pushes cannot leak private data.
 Protect-TemplateOrigin
 
-if (-not $DryRun -and -not (Test-CommandExists 'winget')) {
-    throw 'winget is required on Windows 11. Install App Installer from Microsoft Store and re-run.'
-}
-
 if ($SkipDocker) {
     $ContainerRuntime = 'none'
 }
 
 $packages = @(
-    @{ Id = 'Git.Git';                 Name = 'Git';            Cmd = 'git';    Check = $null }
-    @{ Id = 'Microsoft.PowerShell';    Name = 'PowerShell 7';   Cmd = 'pwsh';   Check = $null }
-    @{ Id = 'Microsoft.DotNet.SDK.11'; Name = '.NET 11 SDK';    Cmd = 'dotnet'; Check = $null }
-    @{ Id = 'astral-sh.uv';            Name = 'uv (Python)';    Cmd = 'uv';     Check = $null }
-    @{ Id = 'Gitea.tea';               Name = 'tea (Forgejo)';  Cmd = 'tea';    Check = $null }
-    @{ Id = 'Python.Python.3.13';      Name = 'Python 3';       Cmd = 'python'; Check = { Test-Python3Ready } }
+    @{
+        Id        = 'Git.Git'
+        Name      = 'Git'
+        Cmd       = 'git'
+        Check     = $null
+        UserScope = $true
+        Hint      = 'Download PortableGit (64-bit) from https://git-scm.com/downloads/win, extract to %LOCALAPPDATA%\Programs\Git, and add %LOCALAPPDATA%\Programs\Git\cmd to User PATH.'
+    }
+    @{
+        Id        = 'Microsoft.DotNet.SDK.10'
+        Name      = '.NET 10 SDK'
+        Cmd       = 'dotnet'
+        Check     = { Test-DotNetSdkReady -MinimumMajor 10 }
+        UserScope = $false
+        Hint      = 'Install into user folder without admin: Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile "$env:TEMP\dotnet-install.ps1"; & "$env:TEMP\dotnet-install.ps1" -Channel 10.0 -InstallDir "$env:LOCALAPPDATA\Microsoft\dotnet" (if .NET 8 is installed system-wide, prepend $env:LOCALAPPDATA\Microsoft\dotnet ahead of C:\Program Files\dotnet in PATH and set DOTNET_ROOT).'
+    }
+    @{
+        Id        = 'Microsoft.PowerShell'
+        Name      = 'PowerShell 7 (recommended)'
+        Cmd       = 'pwsh'
+        Check     = $null
+        UserScope = $true
+        Hint      = 'Run winget install --id Microsoft.PowerShell --scope user, or extract the win-x64 portable ZIP from https://github.com/PowerShell/PowerShell/releases into %LOCALAPPDATA%\Programs\PowerShell and add it to User PATH.'
+    }
+    @{
+        Id        = 'Python.Python.3.13'
+        Name      = 'Python 3'
+        Cmd       = 'python'
+        Check     = { Test-Python3Ready }
+        UserScope = $true
+        Hint      = 'Run "python" in PowerShell to install Python 3 from Microsoft Store (no admin rights needed), or run the per-user installer from https://www.python.org/downloads/windows/.'
+    }
 )
 
 switch ($ContainerRuntime) {
-    'podman' { $packages += @{ Id = 'RedHat.Podman';        Name = 'Podman';         Cmd = 'podman'; Check = $null } }
-    'docker' { $packages += @{ Id = 'Docker.DockerDesktop'; Name = 'Docker Desktop'; Cmd = 'docker'; Check = $null } }
-    'none'   { Write-Host '[skip] Container runtime installation skipped.' -ForegroundColor Yellow }
+    'podman' {
+        $packages += @{
+            Id        = 'RedHat.Podman'
+            Name      = 'Podman (optional)'
+            Cmd       = 'podman'
+            Check     = $null
+            UserScope = $false
+            Hint      = 'Optional only for local SQL Server/PostgreSQL containers. The API runs without containers using SQLite.'
+        }
+    }
+    'docker' {
+        $packages += @{
+            Id        = 'Docker.DockerDesktop'
+            Name      = 'Docker Desktop (optional)'
+            Cmd       = 'docker'
+            Check     = $null
+            UserScope = $false
+            Hint      = 'Optional only for local SQL Server/PostgreSQL containers. The API runs without containers using SQLite.'
+        }
+    }
+    'none' {
+        Write-Host '[info] No container runtime required (API runs with SQLite by default).' -ForegroundColor DarkGray
+    }
 }
 
 foreach ($pkg in $packages) {
-    Ensure-WingetPackage -Id $pkg.Id -DisplayName $pkg.Name -ProbeCommand $pkg.Cmd -ReadyCheck $pkg.Check
+    Ensure-WingetPackage `
+        -Id $pkg.Id `
+        -DisplayName $pkg.Name `
+        -ProbeCommand $pkg.Cmd `
+        -ReadyCheck $pkg.Check `
+        -SupportsUserScope $pkg.UserScope `
+        -ManualHint $pkg.Hint
 }
 
 # Reload Machine + User PATH so tools just installed by winget (such as dotnet) are visible in this window.
 Refresh-SessionPath
 
+Ensure-LocalDotNetTools
+
 if (-not $SkipRefTrace) {
     Ensure-DotNetTool -PackageId 'RefTrace' -CommandName 'ref' -DisplayName 'RefTrace (ref CLI)'
 }
 
-if ($IncludeKiota) {
+if ($IncludeKiota -and (-not (Test-Path (Join-Path $repoRoot '.config/dotnet-tools.json')))) {
     Ensure-DotNetTool -PackageId 'Microsoft.OpenApi.Kiota' -CommandName 'kiota' -DisplayName 'Microsoft Kiota'
 }
 
+if ($script:MissingTools.Count -gt 0) {
+    Write-Host ''
+    Write-Host 'Missing tools (how to install without admin rights):' -ForegroundColor Yellow
+    foreach ($item in $script:MissingTools) {
+        Write-Host ("  - {0}: {1}" -f $item.Name, $item.Hint)
+    }
+}
+
 Write-Host ''
-Write-Host 'Next manual steps (once per machine):' -ForegroundColor Cyan
+Write-Host 'Next steps:' -ForegroundColor Cyan
 Write-Host '  1. Verify remotes (origin must be private Forgejo, vorlage push-blocked): git remote -v'
-Write-Host '  2. Open a new PowerShell 7 (pwsh) window so all newly installed tools are on PATH'
-Write-Host '  3. Install & sign in to Google Antigravity App (https://antigravity.google/download)'
-Write-Host '  4. Enable long Git paths: git config --global core.longpaths true'
-Write-Host '  5. Connect Forgejo: git ls-remote <your-forgejo-repo> (or tea login add)'
-Write-Host '  6. Copy docker\.env.example -> docker\.env and start your local test DB (podman compose / docker compose)'
+Write-Host '  2. Open a new terminal window if PATH was updated'
+Write-Host '  3. Without nuget.org: .\scripts\pakete.ps1 -Use <package-folder> (see docs/windows.md)'
+Write-Host '  4. Run tests: dotnet test --solution tabularasa.slnx'
+Write-Host '     and Python tests: python -m unittest discover -s tests'
+Write-Host '  5. Start API (uses SQLite, no Docker/Podman needed): dotnet run --project src/Tabularasa.Api'
+Write-Host '  6. Enable long Git paths: git config --global core.longpaths true'

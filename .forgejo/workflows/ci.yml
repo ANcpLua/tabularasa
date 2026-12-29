@@ -1,0 +1,104 @@
+# Forgejo 17 CI workflow for a native Windows host runner (config.yaml label: "windows:host").
+# Uses zero external internet actions (pure git checkout; no actions/checkout, no Node.js required).
+# Omits defaults.run.shell so forgejo-runner prefers pwsh 7 and falls back to Windows PowerShell 5.1;
+# every step is pure ASCII, PowerShell 5.1-safe, and checks $LASTEXITCODE after each native command.
+name: CI (Windows)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+  MSBUILDDISABLENODEREUSE: "1"
+
+jobs:
+  build-and-test:
+    runs-on: windows
+    steps:
+      # Swap this step for `uses: actions/checkout@v7` only if Node.js and data.forgejo.org (or a local mirror) exist.
+      - name: Checkout (pure git, no external action)
+        env:
+          CI_TOKEN: ${{ forgejo.token }}
+        run: |
+          $serverUrl = if ($env:FORGEJO_SERVER_URL) { $env:FORGEJO_SERVER_URL } else { $env:GITHUB_SERVER_URL }
+          $repo      = if ($env:FORGEJO_REPOSITORY) { $env:FORGEJO_REPOSITORY } else { $env:GITHUB_REPOSITORY }
+          $sha       = if ($env:FORGEJO_SHA)        { $env:FORGEJO_SHA }        else { $env:GITHUB_SHA }
+          $ref       = if ($env:FORGEJO_REF)        { $env:FORGEJO_REF }        else { $env:GITHUB_REF }
+          $eventName = if ($env:FORGEJO_EVENT_NAME) { $env:FORGEJO_EVENT_NAME } else { $env:GITHUB_EVENT_NAME }
+          if (-not $serverUrl -or -not $repo) {
+            Write-Error 'Missing FORGEJO_SERVER_URL / FORGEJO_REPOSITORY environment variables.'
+            exit 1
+          }
+          $repoUrl = ($serverUrl.TrimEnd('/')) + '/' + $repo + '.git'
+          $gitAuthArgs = @()
+          if ($env:CI_TOKEN) {
+            $raw = [System.Text.Encoding]::ASCII.GetBytes("x-access-token:$($env:CI_TOKEN)")
+            $b64 = [Convert]::ToBase64String($raw)
+            $gitAuthArgs = @('-c', "http.extraHeader=Authorization: Basic $b64")
+          }
+          if (-not (Test-Path '.git')) {
+            & git init
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $fetched = $false
+          if ($eventName -ne 'pull_request' -and $sha) {
+            & git @gitAuthArgs fetch --no-tags --depth 1 $repoUrl $sha
+            if ($LASTEXITCODE -eq 0) { $fetched = $true }
+          }
+          if (-not $fetched) {
+            if (-not $ref) {
+              Write-Error 'Neither commit SHA nor ref could be fetched.'
+              exit 1
+            }
+            & git @gitAuthArgs fetch --no-tags --depth 1 $repoUrl $ref
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & git checkout --force FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & git clean -ffdx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Show .NET SDKs
+        run: dotnet --list-sdks
+
+      - name: Restore
+        run: dotnet restore tabularasa.slnx -nr:false
+
+      - name: Build (Release)
+        run: dotnet build tabularasa.slnx --configuration Release --no-restore -nr:false
+
+      - name: Verify committed OpenAPI document is unchanged
+        run: |
+          if (-not (Test-Path 'openapi/tabularasa.json')) {
+            Write-Error 'openapi/tabularasa.json is missing after build.'
+            exit 1
+          }
+          & git --no-pager diff --ignore-cr-at-eol --exit-code -- openapi/tabularasa.json
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error 'openapi/tabularasa.json changed during build. Rebuild locally, update the Kiota client if needed, and commit the result.'
+            exit $LASTEXITCODE
+          }
+
+      - name: Test (.NET / MSTest)
+        run: dotnet test --solution tabularasa.slnx --configuration Release --no-build --report-trx --results-directory TestResults
+
+      - name: Test (Python)
+        run: |
+          if (Get-Command python -ErrorAction SilentlyContinue) {
+            $pyVer = (& python --version 2>&1) -join ' '
+            if ($LASTEXITCODE -eq 0 -and $pyVer -match '^Python 3\.') {
+              & python -m unittest discover -s tests -v
+              exit $LASTEXITCODE
+            }
+          }
+          if (Get-Command py -ErrorAction SilentlyContinue) {
+            & py -3 -m unittest discover -s tests -v
+            exit $LASTEXITCODE
+          }
+          Write-Error 'Python 3 is required on the runner (python or py -3).'
+          exit 1
