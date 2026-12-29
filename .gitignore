@@ -10,6 +10,8 @@ TestResults/
 *.trx
 *.binlog
 *.coverage
+# What a golden test saw when it failed
+*.received.*
 
 # Python
 __pycache__/
