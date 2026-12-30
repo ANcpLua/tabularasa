@@ -38,7 +38,12 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(0, check.returncode, check.stderr + "Run python scripts/build_template.py")
 
     def test_a_bad_name_is_refused_and_leaves_no_file(self) -> None:
-        for name, plural in [("Händler", "Haendler"), ("Vertrag", "Verträge"), ("kunde", "Kunden"), ("Order", "Order")]:
+        refused = [
+            ("Händler", "Haendler"), ("Vertrag", "Verträge"), ("kunde", "Kunden"),  # letters
+            ("Auftrag", "Order"), ("Auftrag", "ORDER"), ("Auswahl", "Select"),  # the table could not be created
+            ("Status", "Zustaende"), ("Foo", "Status"), ("Result", "Results"), ("MyWork", "WorkItems"),  # does not compile
+        ]
+        for name, plural in refused:
             with self.subTest(name=name, plural=plural):
                 empty = pathlib.Path(tempfile.mkdtemp(dir=self.root))
                 result = self.new_area(name, plural, empty)

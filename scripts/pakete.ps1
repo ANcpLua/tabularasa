@@ -76,10 +76,10 @@ function Invoke-DotNetChecked {
 
 function Get-DeclaredMsBuildSdks {
     $result = @{}
-    if (-not (Test-Path $globalJsonPath)) {
+    if (-not (Test-Path -LiteralPath $globalJsonPath)) {
         return $result
     }
-    $json = Get-Content -Path $globalJsonPath -Raw | ConvertFrom-Json
+    $json = Get-Content -LiteralPath $globalJsonPath -Raw | ConvertFrom-Json
     if ($null -eq $json) {
         return $result
     }
@@ -95,10 +95,10 @@ function Get-DeclaredMsBuildSdks {
 
 function Get-DeclaredDotNetTools {
     $result = @{}
-    if (-not (Test-Path $toolManifestPath)) {
+    if (-not (Test-Path -LiteralPath $toolManifestPath)) {
         return $result
     }
-    $json = Get-Content -Path $toolManifestPath -Raw | ConvertFrom-Json
+    $json = Get-Content -LiteralPath $toolManifestPath -Raw | ConvertFrom-Json
     if ($null -eq $json) {
         return $result
     }
@@ -118,10 +118,10 @@ function Get-DeclaredDotNetTools {
 $targetDir = Resolve-FullPath -InputPath $Path
 
 if ($Use) {
-    if (-not (Test-Path -Path $targetDir -PathType Container)) {
+    if (-not (Test-Path -LiteralPath $targetDir -PathType Container)) {
         throw "Package folder does not exist: $targetDir"
     }
-    $existingPackages = @(Get-ChildItem -Path $targetDir -Filter '*.nupkg' -File)
+    $existingPackages = @(Get-ChildItem -LiteralPath $targetDir -Filter '*.nupkg' -File)
     if ($existingPackages.Count -eq 0) {
         throw "Package folder contains no .nupkg files: $targetDir"
     }
@@ -157,11 +157,11 @@ if ($Use) {
 if (-not (Get-Command 'dotnet' -ErrorAction SilentlyContinue)) {
     throw 'dotnet CLI is not on PATH. Install .NET 10 SDK first.'
 }
-if (-not (Test-Path $solutionPath)) {
+if (-not (Test-Path -LiteralPath $solutionPath)) {
     throw "Solution file not found: $solutionPath"
 }
 
-if (-not (Test-Path -Path $targetDir -PathType Container)) {
+if (-not (Test-Path -LiteralPath $targetDir -PathType Container)) {
     [void](New-Item -Path $targetDir -ItemType Directory -Force)
 }
 
@@ -169,6 +169,7 @@ $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('tabularasa-pakete-' + 
 $tempPackages = Join-Path $tempRoot 'packages'
 $tempHttp = Join-Path $tempRoot 'http'
 $tempHome = Join-Path $tempRoot 'home'
+$tempArtifacts = Join-Path $tempRoot 'artifacts' # else obj/ in the repository points to the folder that is deleted at the end
 $tempCollectConfig = Join-Path $tempRoot 'nuget.collect.config'
 
 $envNames = @(
@@ -215,9 +216,9 @@ try {
 
     # If an offline nuget.config already exists in the repo, MSBuild's NuGetSdkResolver reads it
     # before --configfile applies; park it during collection and restore it in finally.
-    if (Test-Path $repoNuGetConfig) {
+    if (Test-Path -LiteralPath $repoNuGetConfig) {
         $backupNuGetConfig = Join-Path $tempRoot 'repo.nuget.config.bak'
-        Move-Item -Path $repoNuGetConfig -Destination $backupNuGetConfig -Force
+        Move-Item -LiteralPath $repoNuGetConfig -Destination $backupNuGetConfig -Force
     }
 
     [System.Environment]::SetEnvironmentVariable('NUGET_PACKAGES', $tempPackages, 'Process')
@@ -229,17 +230,17 @@ try {
     [System.Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE', '1', 'Process')
 
     Write-Host "[collect] Restoring solution packages from $Source..." -ForegroundColor Cyan
-    Invoke-DotNetChecked -Arguments @('restore', $solutionPath, '--configfile', $tempCollectConfig, '--force', '--no-http-cache', '-nr:false') -WorkingDirectory $repoRoot
+    Invoke-DotNetChecked -Arguments @('restore', $solutionPath, '--artifacts-path', $tempArtifacts, '--configfile', $tempCollectConfig, '--force', '--no-http-cache', '-nr:false') -WorkingDirectory $repoRoot
 
     foreach ($rid in $Runtime) {
         if (-not $rid) {
             continue
         }
         Write-Host "[collect] Restoring runtime packages for $rid..." -ForegroundColor Cyan
-        Invoke-DotNetChecked -Arguments @('restore', $solutionPath, '--configfile', $tempCollectConfig, '--runtime', $rid, '--force', '--no-http-cache', '-nr:false') -WorkingDirectory $repoRoot
+        Invoke-DotNetChecked -Arguments @('restore', $solutionPath, '--artifacts-path', $tempArtifacts, '--configfile', $tempCollectConfig, '--runtime', $rid, '--force', '--no-http-cache', '-nr:false') -WorkingDirectory $repoRoot
     }
 
-    if (Test-Path $toolManifestPath) {
+    if (Test-Path -LiteralPath $toolManifestPath) {
         Write-Host '[collect] Restoring local dotnet tools (.config/dotnet-tools.json)...' -ForegroundColor Cyan
         Invoke-DotNetChecked -Arguments @('tool', 'restore', '--configfile', $tempCollectConfig, '--no-http-cache') -WorkingDirectory $repoRoot
     }
@@ -249,7 +250,7 @@ try {
     foreach ($sdkId in $declaredSdks.Keys) {
         $sdkVer = $declaredSdks[$sdkId]
         $expectedSdkDir = Join-Path (Join-Path $tempPackages $sdkId.ToLowerInvariant()) $sdkVer.ToLowerInvariant()
-        if (-not (Test-Path $expectedSdkDir)) {
+        if (-not (Test-Path -LiteralPath $expectedSdkDir)) {
             Write-Host "[collect] Fetching unreferenced MSBuild SDK $sdkId ($sdkVer)..." -ForegroundColor Cyan
             $probeDir = Join-Path $tempRoot ('sdk-' + $sdkId.ToLowerInvariant())
             [void](New-Item -Path $probeDir -ItemType Directory -Force)
@@ -262,18 +263,18 @@ try {
 
     # Copy only canonical <id>/<version>/<id>.<version>.nupkg files (avoids inner duplicate .nupkg files).
     $copiedCount = 0
-    $packageDirs = @(Get-ChildItem -Path $tempPackages -Directory)
+    $packageDirs = @(Get-ChildItem -LiteralPath $tempPackages -Directory)
     foreach ($idDir in $packageDirs) {
         if ($idDir.Name.StartsWith('.')) {
             continue
         }
-        $versionDirs = @(Get-ChildItem -Path $idDir.FullName -Directory)
+        $versionDirs = @(Get-ChildItem -LiteralPath $idDir.FullName -Directory)
         foreach ($verDir in $versionDirs) {
             $canonicalName = ($idDir.Name + '.' + $verDir.Name + '.nupkg').ToLowerInvariant()
-            $nupkgFiles = @(Get-ChildItem -Path $verDir.FullName -Filter '*.nupkg' -File)
+            $nupkgFiles = @(Get-ChildItem -LiteralPath $verDir.FullName -Filter '*.nupkg' -File)
             foreach ($file in $nupkgFiles) {
                 if ($file.Name.ToLowerInvariant() -eq $canonicalName) {
-                    Copy-Item -Path $file.FullName -Destination (Join-Path $targetDir $file.Name) -Force
+                    Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $targetDir $file.Name) -Force
                     $copiedCount++
                 }
             }
@@ -286,7 +287,7 @@ try {
 
     # Verify every declared MSBuild SDK and local tool landed in the output folder.
     $collectedNames = @{}
-    foreach ($f in @(Get-ChildItem -Path $targetDir -Filter '*.nupkg' -File)) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $targetDir -Filter '*.nupkg' -File)) {
         $collectedNames[$f.Name.ToLowerInvariant()] = $true
     }
 
@@ -306,7 +307,7 @@ try {
     }
 
     $totalBytes = 0L
-    foreach ($f in @(Get-ChildItem -Path $targetDir -Filter '*.nupkg' -File)) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $targetDir -Filter '*.nupkg' -File)) {
         $totalBytes += $f.Length
     }
     $totalMb = [Math]::Round($totalBytes / 1MB, 1)
@@ -316,13 +317,13 @@ try {
     Write-Host 'On the offline laptop, run:' -ForegroundColor Cyan
     Write-Host "  .\scripts\pakete.ps1 -Use `"$targetDir`""
 } finally {
-    if ($null -ne $backupNuGetConfig -and (Test-Path $backupNuGetConfig)) {
-        Move-Item -Path $backupNuGetConfig -Destination $repoNuGetConfig -Force
+    if ($null -ne $backupNuGetConfig -and (Test-Path -LiteralPath $backupNuGetConfig)) {
+        Move-Item -LiteralPath $backupNuGetConfig -Destination $repoNuGetConfig -Force
     }
     foreach ($name in $envNames) {
         [System.Environment]::SetEnvironmentVariable($name, $savedEnv[$name], 'Process')
     }
-    if (Test-Path $tempRoot) {
+    if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -Path $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

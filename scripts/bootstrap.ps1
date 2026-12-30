@@ -155,10 +155,10 @@ function Refresh-SessionPath {
     }
     $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
     $userPath    = [Environment]::GetEnvironmentVariable('Path', 'User')
-    $parts = @($machinePath, $userPath) | Where-Object { $_ }
-    if (@($parts).Count -gt 0) {
-        $env:Path = $parts -join ';'
-    }
+    # What this session put in front (a .NET 10 of the user before the machine's .NET 8) stays in front.
+    $known = @($env:Path -split ';' | Where-Object { $_ })
+    $new = @("$machinePath;$userPath" -split ';' | Where-Object { $_ -and ($known -notcontains $_) })
+    $env:Path = ($known + $new) -join ';'
 }
 
 function Ensure-WingetPackage {

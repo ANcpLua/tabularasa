@@ -101,7 +101,7 @@
       "datatype": "bool",
       "parameters": {
         "source": "name",
-        "pattern": "^[A-Z][A-Za-z0-9]*$"
+        "pattern": "^(?!(?i:Add|All|Alter|And|Any|AppError|As|Asc|Attribute|Authorization|Backup|Begin|Between|Break|Browse|Bulk|By|Cascade|Case|Check|Checkpoint|Close|Clustered|Coalesce|Code|Collate|Column|Commit|Compute|Constraint|Contains|Continue|Convert|Create|CreatedUtc|Cross|Csv|Current|Cursor|Database|Dbcc|Deallocate|Declare|Default|Delete|Deny|Desc|Disk|Distinct|Distributed|Double|Drop|Dump|Else|End|Enum|Errlvl|Error|Escape|Except|Exception|Exec|Execute|Exists|Exit|External|Failure|Fetch|File|Fillfactor|For|Foreign|Freetext|From|Full|Function|Goto|Grant|Group|Guid|Having|Holdlock|Id|Identity|If|In|Index|Inner|Insert|Intersect|Into|Is|Join|Key|Kill|Left|Like|Limit|Lineno|Load|Merge|Money|National|Nocheck|Nonclustered|Not|Null|Nullif|Object|Of|Off|Offset|Offsets|On|Open|Option|Or|Order|Outer|Over|Page|PageRequest|Percent|Pivot|Plan|Precision|Primary|Print|Proc|Procedure|Public|Raiserror|Read|Readtext|Reconfigure|References|Replication|Restore|Restrict|Result|Return|Revert|Revoke|Right|Rollback|Rowcount|Rows|Rule|Save|Schema|Select|Session|Set|Setuser|Shutdown|Some|Statistics|Status|String|Success|Table|Tablesample|Task|Textsize|Then|Title|To|Top|Tran|Transaction|Trigger|Truncate|Type|Union|Unique|Unpivot|Update|Use|User|Using|Values|Varying|Version|View|Waitfor|When|Where|While|With|Within)$)(?!.*WorkItem)[A-Z][A-Za-z0-9]*$"
       }
     },
     "pluralValid": {
@@ -110,7 +110,7 @@
       "datatype": "bool",
       "parameters": {
         "source": "plural",
-        "pattern": "^(?!(Order|Group|User|Table|Index|Key|Plan|Case|Check|Values|Rows|Grant|Transaction)$)[A-Z][A-Za-z0-9]*$"
+        "pattern": "^(?!(?i:Add|All|Alter|And|Any|AppError|As|Asc|Attribute|Authorization|Backup|Begin|Between|Break|Browse|Bulk|By|Cascade|Case|Check|Checkpoint|Close|Clustered|Coalesce|Code|Collate|Column|Commit|Compute|Constraint|Contains|Continue|Convert|Create|CreatedUtc|Cross|Csv|Current|Cursor|Database|Dbcc|Deallocate|Declare|Default|Delete|Deny|Desc|Disk|Distinct|Distributed|Double|Drop|Dump|Else|End|Enum|Errlvl|Error|Escape|Except|Exception|Exec|Execute|Exists|Exit|External|Failure|Fetch|File|Fillfactor|For|Foreign|Freetext|From|Full|Function|Goto|Grant|Group|Guid|Having|Holdlock|Id|Identity|If|In|Index|Inner|Insert|Intersect|Into|Is|Join|Key|Kill|Left|Like|Limit|Lineno|Load|Merge|Money|National|Nocheck|Nonclustered|Not|Null|Nullif|Object|Of|Off|Offset|Offsets|On|Open|Option|Or|Order|Outer|Over|Page|PageRequest|Percent|Pivot|Plan|Precision|Primary|Print|Proc|Procedure|Public|Raiserror|Read|Readtext|Reconfigure|References|Replication|Restore|Restrict|Result|Return|Revert|Revoke|Right|Rollback|Rowcount|Rows|Rule|Save|Schema|Select|Session|Set|Setuser|Shutdown|Some|Statistics|Status|String|Success|Table|Tablesample|Task|Textsize|Then|Title|To|Top|Tran|Transaction|Trigger|Truncate|Type|Union|Unique|Unpivot|Update|Use|User|Using|Values|Varying|Version|View|Waitfor|When|Where|While|With|Within)$)(?!.*WorkItem)[A-Z][A-Za-z0-9]*$"
       }
     },
     "bothValid": {
@@ -173,7 +173,7 @@
       "description": "Ungueltiger Bereichsname (--name oder --plural).",
       "manualInstructions": [
         {
-          "text": "Verwende ASCII-PascalCase ohne Umlaute oder Sonderzeichen (ae/oe/ue/ss statt ä/ö/ü/ß, erster Buchstabe gross), z. B. --name WartungsVertrag --plural WartungsVertraege. Der Plural wird der Tabellenname: Ein SQL-Schluesselwort wie Order geht nicht, Orders geht."
+          "text": "Verwende ASCII-PascalCase ohne Umlaute oder Sonderzeichen (ae/oe/ue/ss statt ä/ö/ü/ß, erster Buchstabe gross), z. B. --name WartungsVertrag --plural WartungsVertraege. Nicht erlaubt sind Schluesselwoerter von SQL (Order, User), Namen, die der Bereich selbst schon hat (Code, Title, Status, Version, Result, Page), und WorkItem."
         }
       ],
       "continueOnError": false

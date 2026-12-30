@@ -155,6 +155,7 @@ def is_github_remote(url: str) -> bool:
         host = scp_match.group(1).lower()
     else:
         host = (urllib.parse.urlsplit(cleaned).hostname or "").lower()
+    host = host.rstrip(".")
     return host == "github.com" or host.endswith(".github.com")
 
 
