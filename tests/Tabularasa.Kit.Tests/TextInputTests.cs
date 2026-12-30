@@ -30,6 +30,10 @@ public sealed class TextInputTests
     [DataRow("en-US", "-1,234.56", "-1234.56")]
     [DataRow("de-DE", "1.234.567,89", "1234567.89")]
     [DataRow("en-US", "1.234.567", "1234567")]
+    [DataRow("de-DE", "1,234,567", "1234567")]
+    [DataRow("en-US", "123.456,78", "123456.78")]
+    [DataRow("de-DE", "-1234,56", "-1234.56")]
+    [DataRow("de-DE", "-42", "-42")]
     [DataRow("de-DE", "0.123", "0.123")]
     [DataRow("en-US", "0,123", "0.123")]
     [DataRow("de-DE", "1234.567", "1234.567")]
@@ -99,6 +103,30 @@ public sealed class TextInputTests
 
         Assert.AreEqual(ErrorKind.Validation, error.Kind);
         Assert.Contains("Price", error.Fields.Keys);
+    }
+
+    // Bug caught: an empty cell of an old table that throws, or that names no field in the answer.
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow(" \u00A0 ")]
+    public void EveryParser_SaysWhichEmptyFieldIsRequired(string? raw)
+    {
+        AppError[] errors =
+        [
+            Failure(TextInput.ParseDecimal(raw, "Cell")),
+            Failure(TextInput.ParseDecimalGerman(raw, "Cell")),
+            Failure(TextInput.ParseDecimalInvariant(raw, "Cell")),
+            Failure(TextInput.ParseInt(raw, "Cell")),
+            Failure(TextInput.ParseLong(raw, "Cell")),
+            Failure(TextInput.ParseDate(raw, "Cell")),
+            Failure(TextInput.ParseDateExact(raw, "yyyyMMdd", "Cell")),
+            Failure(TextInput.ParseDateTimeOffset(raw, "Cell")),
+        ];
+
+        foreach (var error in errors)
+        {
+            Assert.AreSequenceEqual(["Cell is required."], error.Fields["Cell"]);
+        }
     }
 
     // Fails if Int32/Int64 accept grouped numbers like "1.234" or throw on overflow.

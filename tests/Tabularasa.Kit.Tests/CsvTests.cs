@@ -27,6 +27,17 @@ public sealed class CsvTests
         AssertRowsEqual([["a", "b", ""], ["\"", "2", "3"]], [.. Csv.Read(new StringReader(commaCsv))]);
     }
 
+    // Bug caught: an empty field in the middle or at the very end that is lost, so that every column behind it moves.
+    [TestMethod]
+    [DataRow("\n")]
+    [DataRow("\r\n")]
+    public void Read_KeepsEmptyFieldsWithEveryLineEnd(string lineEnd)
+    {
+        var csv = string.Join(lineEnd, "a,,c", ",b,\"c\"", "a,b,");
+
+        AssertRowsEqual([["a", "", "c"], ["", "b", "c"], ["a", "b", ""]], [.. Csv.Read(new StringReader(csv))]);
+    }
+
     // Fails if a leading UTF BOM sticks to the first header cell or produces a fake row on a BOM-only stream.
     [TestMethod]
     public async Task Read_AndReadAsync_StripLeadingBom()

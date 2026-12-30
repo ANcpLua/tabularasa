@@ -3,6 +3,7 @@ using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.SqlServer.TransactSql.ScriptDom;
+using Npgsql;
 using Tabularasa.Domain;
 using Tabularasa.Kit;
 
@@ -61,6 +62,101 @@ public sealed class SqlServerSqlTests
             ParseTSql(WorkItemRepository.BuildPageSql(whereClause, SqlDialect.SqlServer), $"Page({whereClause})");
         }
     }
+
+    // Bug caught: a command that SQL Server runs and ReadOnlyDatabase takes for a name. T-SQL needs no semicolon between
+    // two statements and no space behind a number, and SQL Server knows no read-only connection that would stop it.
+    [TestMethod]
+    [DataRow("SELECT 1 DELETE FROM t")]
+    [DataRow("SELECT 'it''s' DELETE FROM t")]
+    [DataRow("SELECT \"a\"\"b\" DELETE FROM t")]
+    [DataRow("SELECT [a]]b] DELETE FROM t")]
+    [DataRow("SELECT 1 /* /* note */ */ DELETE FROM t")]
+    [DataRow("SELECT 1 -- note\nDELETE FROM t")]
+    [DataRow("SELECT 1 AS a INSERT t VALUES (1)")]
+    [DataRow("SELECT 1 AS a UPDATE STATISTICS t")]
+    [DataRow("SELECT 1 AS a MERGE t USING s ON t.id = s.id WHEN MATCHED THEN DELETE;")]
+    [DataRow("SELECT 1 AS a CREATE TABLE u (id INT)")]
+    [DataRow("SELECT 1 AS a ALTER TABLE t ADD c INT")]
+    [DataRow("SELECT 1 AS a DROP TABLE t")]
+    [DataRow("SELECT 1 AS a TRUNCATE TABLE t")]
+    [DataRow("SELECT 1 AS a GRANT SELECT ON t TO u")]
+    [DataRow("SELECT 1 AS a REVOKE SELECT ON t FROM u")]
+    [DataRow("SELECT 1 AS a DENY SELECT ON t TO u")]
+    [DataRow("SELECT 1 AS a EXEC p")]
+    [DataRow("SELECT 1 AS a EXECUTE p")]
+    [DataRow("SELECT 1 AS a SET ROWCOUNT 1")]
+    [DataRow("SELECT 1. DELETE FROM t")]
+    [DataRow("SELECT 1.DELETE FROM t")]
+    [DataRow("SELECT .5DELETE FROM t")]
+    [DataRow("SELECT 1e5DELETE FROM t")]
+    [DataRow("SELECT 0x1FTRUNCATE TABLE t")]
+    [DataRow("SELECT @ DELETE FROM t")]
+    [DataRow("SELECT @/**/DELETE FROM t")]
+    [DataRow("SELECT 1 AS a x:DELETE FROM t")]
+    [DataRow("SELECT 1 AS a x: DELETE FROM t")]
+    [DataRow("SELECT 1 AS a DISABLE TRIGGER x ON t")]
+    [DataRow("SELECT 1 AS a BACKUP DATABASE d TO DISK = 'x'")]
+    [DataRow("SELECT 1 AS a RESTORE DATABASE d FROM DISK = 'x'")]
+    [DataRow("SELECT 1 AS a SHUTDOWN")]
+    [DataRow("SELECT 1 AS a KILL 53")]
+    [DataRow("SELECT 1 AS a DBCC FREEPROCCACHE")]
+    [DataRow("SELECT 1 AS a RECONFIGURE")]
+    [DataRow("SELECT 1 AS a USE other")]
+    [DataRow("SELECT 1 AS a BEGIN TRANSACTION")]
+    [DataRow("SELECT 1 AS a COMMIT")]
+    [DataRow("SELECT 1 AS a ROLLBACK")]
+    [DataRow("SELECT 1 AS a WRITETEXT t.c @p 'x'")]
+    [DataRow("SELECT 1 AS a UPDATETEXT t.c @p 0 0 'x'")]
+    public void ReadOnlyGuard_RefusesASecondStatementThatSqlServerWouldRun(string sql)
+    {
+        var statements = ParseTSql(sql, sql).Batches.SelectMany(static batch => batch.Statements);
+        Assert.IsGreaterThan(1, statements.Count(), "SQL Server reads one statement here, so this row proves nothing");
+
+        Assert.ThrowsExactly<InvalidOperationException>(() => ReadOnlyDatabase.EnsureReadOnlySql(sql, SqlDialect.SqlServer));
+    }
+
+    // Bug caught: a legacy query that takes the next number from a sequence and so uses it up.
+    [TestMethod]
+    public void ReadOnlyGuard_RefusesToTakeANumberFromASequence()
+    {
+        const string sql = "SELECT NEXT VALUE FOR dbo.order_numbers";
+        ParseTSql(sql, sql);
+
+        Assert.ThrowsExactly<InvalidOperationException>(() => ReadOnlyDatabase.EnsureReadOnlySql(sql, SqlDialect.SqlServer));
+    }
+
+    // Bug caught: a guard so strict that a harmless query on an old database needs a workaround.
+    [TestMethod]
+    [DataRow("SELECT t.\"set\", [delete], 'drop' FROM t WHERE code = @update -- delete")]
+    [DataRow("SELECT 'it''s; delete', [a]]; delete], \"a\"\"; delete\", 7 / 2, 7 - 2 FROM t")]
+    [DataRow("SELECT 1.5 AS price, .5 AS half, 0xBEEF AS raw, 1e5 AS big FROM t1 WHERE a2.b3 > 10.")]
+    [DataRow("SELECT value FROM t ORDER BY id OFFSET @Offset ROWS FETCH NEXT @Size ROWS ONLY")]
+    [DataRow("SELECT REPLACE(code, 'a', 'b') AS updated, created_at, set_id FROM t /* insert /* into */ t */;")]
+    public void ReadOnlyGuard_LetsHarmlessQueriesPass(string sql)
+    {
+        ParseTSql(sql, sql);
+
+        ReadOnlyDatabase.EnsureReadOnlySql(sql, SqlDialect.SqlServer);
+    }
+
+    // Bug caught: the search_path of the old database is lost, and the query reads other tables or none.
+    [TestMethod]
+    public void ReadOnlyConnection_KeepsTheOptionsItWasGiven()
+    {
+        var connectionString = ReadOnlyDatabase.ReadOnly(
+            NpgsqlFactory.Instance, "Host=db;Options=-c search_path=alt", SqlDialect.PostgreSql);
+
+        Assert.AreEqual(
+            "-c search_path=alt -c default_transaction_read_only=on",
+            new NpgsqlConnectionStringBuilder(connectionString).Options);
+    }
+
+    // Bug caught: :update refused as a command where it is the name of a parameter.
+    [TestMethod]
+    [DataRow(SqlDialect.Sqlite)]
+    [DataRow(SqlDialect.PostgreSql)]
+    public void ReadOnlyGuard_KnowsParametersWithAColon(SqlDialect dialect) =>
+        ReadOnlyDatabase.EnsureReadOnlySql("SELECT code FROM work_items WHERE code = :update", dialect);
 
     // Bug caught: splitting on GO inside strings, line comments, nested block comments, identifiers, or words like GOTO.
     [TestMethod]

@@ -32,6 +32,11 @@ public sealed class MoneyTests
         Assert.AreSequenceEqual([0.00m, 0.01m, 0.00m], Money.Allocate(0.01m, [0m, 1m, 1m]));
         Assert.AreSequenceEqual([-1.67m, -3.33m, -5.00m], Money.Allocate(-10.00m, [10m, 20m, 30m]));
         Assert.AreSequenceEqual([33.34m, 33.33m, 33.33m], Money.Allocate(100.00m, [1m, 1m, 1m]));
+
+        // Array.Sort keeps the order of equal items only up to 16 of them: a long invoice has more lines.
+        Assert.AreSequenceEqual(
+            Enumerable.Repeat(0.01m, 5).Concat(Enumerable.Repeat(0.00m, 35)),
+            Money.Allocate(0.05m, Enumerable.Repeat(1m, 40).ToArray()));
     }
 
     // Fails if unrounded totals silently drop sub-cent fractions instead of throwing.

@@ -124,10 +124,12 @@ var rows = await legacy.QueryAsync<LegacyRow>(
   - **SQLite:** `Mode=ReadOnly` im Connection-String und Dateisystemrechte „nur lesen“ auf der Kopie.
 - **Was `ReadOnlyDatabase` im Code erschwert (Sicherheitsnetz, kein Ersatz für Rechte):**
   - Trennt Lese- und Schreibpfad schon zur Compile-Zeit (kein `IDbConnectionFactory`, kein `ExecuteAsync`).
-  - Aktiviert beim Öffnen den schreibgeschützten Sitzungsmodus, wo die Datenbank ihn kennt:
-    `PRAGMA query_only = ON;` (SQLite) bzw. `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY;` (PostgreSQL).
+  - Verlangt im Connection-String eine schreibgeschützte Verbindung, wo die Datenbank das kennt:
+    `Mode=ReadOnly` (SQLite) bzw. `Options=-c default_transaction_read_only=on` (PostgreSQL).
   - Prüft SQL vor dem Absenden: nur ein einzelnes `SELECT`- oder `WITH`-Statement ohne Schreib-, DDL- oder
     Sitzungs-Schlüsselwörter (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `EXEC`, `PRAGMA`, `SET`, `INTO` usw.).
+    Für SQL Server gilt eine längere Liste, denn dort braucht ein zweiter Befehl kein Semikolon
+    (`SELECT 1 SHUTDOWN` sind zwei). Welche Befehle geprüft sind, steht in `SqlServerSqlTests`.
     Eine datenbankspezifische Funktion mit Nebeneffekt innerhalb eines `SELECT` kann ein Client-Check nicht
     vollständig ausschließen — genau deshalb bleiben die Datenbankrechte Pflicht.
 
