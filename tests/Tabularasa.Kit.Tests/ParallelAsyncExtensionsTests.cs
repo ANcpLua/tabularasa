@@ -27,6 +27,7 @@ public sealed class ParallelAsyncExtensionsTests
 
     // Fails if SelectParallelOrdered yields in completion order instead of original source order.
     [TestMethod]
+    [Timeout(10_000, CooperativeCancellation = true)]
     public async Task SelectParallelOrdered_PreservesSourceOrderWhenHeadFinishesLast()
     {
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -40,7 +41,7 @@ public sealed class ParallelAsyncExtensionsTests
                 if (item == 0)
                 {
                     await releaseFirst.Task.WaitAsync(ct);
-                    return item * 10;
+                    return 0;
                 }
 
                 if (Interlocked.Increment(ref fastDone) == 3)
@@ -60,6 +61,7 @@ public sealed class ParallelAsyncExtensionsTests
 
     // Fails if SelectParallelOrdered reads unboundedly ahead when the head item stalls.
     [TestMethod]
+    [Timeout(10_000, CooperativeCancellation = true)]
     public async Task SelectParallelOrdered_BoundsMemoryWhenHeadItemStalls()
     {
         const int parallelism = 2;
@@ -119,6 +121,7 @@ public sealed class ParallelAsyncExtensionsTests
 
     // Fails if a worker exception is swallowed or sibling workers are not cancelled on failure.
     [TestMethod]
+    [Timeout(10_000, CooperativeCancellation = true)]
     public async Task SelectParallelOrdered_PropagatesFailureAndCancelsOtherWorkers()
     {
         var siblingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -163,6 +166,7 @@ public sealed class ParallelAsyncExtensionsTests
 
     // Fails if breaking out of await foreach leaves the producer running instead of cancelling it.
     [TestMethod]
+    [Timeout(10_000, CooperativeCancellation = true)]
     public async Task SelectParallelOrdered_CancelsProducerWhenConsumerStopsEarly()
     {
         var producerCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -204,6 +208,7 @@ public sealed class ParallelAsyncExtensionsTests
 
     // Fails if SelectParallel runs items sequentially instead of concurrently across workers.
     [TestMethod]
+    [Timeout(10_000, CooperativeCancellation = true)]
     public async Task SelectParallel_RunsWorkersConcurrently()
     {
         var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -248,13 +253,42 @@ public sealed class ParallelAsyncExtensionsTests
         Assert.AreEqual("degreeOfParallelism", ordered.ParamName);
     }
 
-    // Bug caught: a callback on the token that throws, so that the loop ends while a selector still runs, or so that
-    // the caller sees the error of the callback and not the reason why everything stopped: DisposeAsync that throws
-    // would replace the exception of the caller's own loop.
+    // Bug caught: a throwing token callback hides the source exception or lets the loop end while a selector still runs.
     [TestMethod]
-    [DataRow(true, DisplayName = "the source fails")]
-    [DataRow(false, DisplayName = "the consumer stops early")]
-    public async Task ACallbackThatThrows_NeitherHidesTheReasonNorLeavesASelectorRunning(bool sourceFails)
+    [Timeout(10_000, CooperativeCancellation = true)]
+    public async Task ACallbackThatThrows_WhenSourceFails_KeepsSourceExceptionAndWaitsForSelector()
+    {
+        var (results, release) = await StartSelectParallelWithThrowingCallbackAsync(sourceFails: true);
+
+        var stopping = results.MoveNextAsync().AsTask();
+        await Task.WhenAny(stopping, Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.CancellationToken));
+        var stoppedBeforeTheSelector = stopping.IsCompleted;
+        release.SetResult();
+        var stopped = stopping.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CancellationToken);
+
+        Assert.IsFalse(stoppedBeforeTheSelector);
+        Assert.AreEqual("source boom", (await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => stopped)).Message);
+        await results.DisposeAsync();
+    }
+
+    // Bug caught: a throwing token callback makes DisposeAsync throw on early consumer stop or return while a selector still runs.
+    [TestMethod]
+    [Timeout(10_000, CooperativeCancellation = true)]
+    public async Task ACallbackThatThrows_WhenConsumerStopsEarly_WaitsForSelectorWithoutThrowing()
+    {
+        var (results, release) = await StartSelectParallelWithThrowingCallbackAsync(sourceFails: false);
+
+        var stopping = results.DisposeAsync().AsTask();
+        await Task.WhenAny(stopping, Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.CancellationToken));
+        var stoppedBeforeTheSelector = stopping.IsCompleted;
+        release.SetResult();
+        await stopping.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CancellationToken);
+
+        Assert.IsFalse(stoppedBeforeTheSelector);
+    }
+
+    private async Task<(IAsyncEnumerator<int> Results, TaskCompletionSource Release)> StartSelectParallelWithThrowingCallbackAsync(
+        bool sourceFails)
     {
         var running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -286,22 +320,7 @@ public sealed class ParallelAsyncExtensionsTests
             TestContext.CancellationToken).GetAsyncEnumerator(TestContext.CancellationToken);
         Assert.IsTrue(await results.MoveNextAsync());
         await running.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CancellationToken);
-
-        var stopping = sourceFails ? results.MoveNextAsync().AsTask() : results.DisposeAsync().AsTask();
-        await Task.WhenAny(stopping, Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.CancellationToken));
-        var stoppedBeforeTheSelector = stopping.IsCompleted;
-        release.SetResult();
-        var stopped = stopping.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CancellationToken);
-
-        Assert.IsFalse(stoppedBeforeTheSelector);
-        if (sourceFails)
-        {
-            Assert.AreEqual("source boom", (await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => stopped)).Message);
-        }
-        else
-        {
-            await stopped;
-        }
+        return (results, release);
     }
 
     private static async IAsyncEnumerable<int> RangeAsync(int count)

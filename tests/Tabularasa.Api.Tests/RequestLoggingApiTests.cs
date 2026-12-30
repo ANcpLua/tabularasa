@@ -46,9 +46,10 @@ public sealed class RequestLoggingApiTests
         Assert.AreEqual(HttpStatusCode.Created, createResponse.StatusCode);
         var created = await createResponse.Content.ReadFromJsonAsync<WorkItemDto>(
             ProblemAssert.ApiJson, TestContext.CancellationToken);
+        Assert.IsNotNull(created);
 
         using var getResponse = await http.GetAsync(
-            $"/api/work-items/{created!.Id}?text=QuerySecret-888", TestContext.CancellationToken);
+            $"/api/work-items/{created.Id}?text=QuerySecret-888", TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, getResponse.StatusCode);
 
         using var missingResponse = await http.GetAsync("/unknown/PathSecret-777", TestContext.CancellationToken);

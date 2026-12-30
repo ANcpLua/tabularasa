@@ -93,7 +93,12 @@ public sealed class SqlServerSqlTests
     [DataRow("SELECT 1.DELETE FROM t")]
     [DataRow("SELECT .5DELETE FROM t")]
     [DataRow("SELECT 1e5DELETE FROM t")]
+    [DataRow("SELECT 1eDELETE FROM t")]
+    [DataRow("SELECT 1.5e-3DELETE FROM t")]
+    [DataRow("SELECT 1.e2DELETE FROM t")]
     [DataRow("SELECT 0x1FTRUNCATE TABLE t")]
+    [DataRow("SELECT 0xTRUNCATE TABLE t")]
+    [DataRow("SELECT 0x1FSET ROWCOUNT 1")]
     [DataRow("SELECT @ DELETE FROM t")]
     [DataRow("SELECT @/**/DELETE FROM t")]
     [DataRow("SELECT 1 AS a x:DELETE FROM t")]
@@ -212,6 +217,8 @@ public sealed class SqlServerSqlTests
     [DataRow("SELECT t.\"set\", [delete], 'drop' FROM t WHERE code = @update -- delete")]
     [DataRow("SELECT 'it''s; delete', [a]]; delete], \"a\"\"; delete\", 7 / 2, 7 - 2 FROM t")]
     [DataRow("SELECT 1.5 AS price, .5 AS half, 0xBEEF AS raw, 1e5 AS big FROM t1 WHERE a2.b3 > 10.")]
+    [DataRow("SELECT 0xBADD AS raw, 0xADD AS a, 0x1ADD AS b, 0xCADD AS c, 0xFADD AS d, 0x AS empty_bin")]
+    [DataRow("SELECT 1.5e-3 AS tiny, 1e+5 AS huge, 1.e2 AS dot_exp FROM t")]
     [DataRow("SELECT code FROM t OPTION (USE HINT ('FORCE_LEGACY_CARDINALITY_ESTIMATION'))")]
     [DataRow("SELECT code FROM t OPTION (RECOMPILE, USE PLAN N'<x/>')")]
     [DataRow("SELECT a.id FROM a INNER MERGE JOIN b ON a.id = b.id OPTION (MERGE JOIN, MERGE UNION)")]
@@ -243,16 +250,27 @@ public sealed class SqlServerSqlTests
     [DataRow(SqlDialect.PostgreSql, "SELECT code FROM work_items WHERE code = :update")]
     [DataRow(SqlDialect.PostgreSql, "SELECT a[b[1]], open, close FROM t")]
     [DataRow(SqlDialect.PostgreSql, @"SELECT E'it\'s; delete' FROM t")]
+    [DataRow(SqlDialect.PostgreSql, "SELECT $$a; DELETE FROM work_items$$ FROM t")]
+    [DataRow(SqlDialect.PostgreSql, "SELECT $tag$a; DELETE FROM work_items; $other$ still text$tag$ FROM t")]
+    [DataRow(SqlDialect.PostgreSql, "SELECT $1, $2 FROM t WHERE code = $3")]
     [DataRow(SqlDialect.Sqlite, "SELECT 1 /* a /* b */")]
+    [DataRow(SqlDialect.Sqlite, "SELECT `delete`, `a``b; drop` FROM `work_items`")]
     public void ReadOnlyGuard_KnowsHowTheOtherDatabasesRead(SqlDialect dialect, string sql) => ReadOnlySql.Ensure(sql, dialect);
 
     // Bug caught: the guard sees a quote or comment where the database sees none, and skips the command inside.
     [TestMethod]
     [DataRow(SqlDialect.PostgreSql, "SELECT a[b[1]]; DELETE FROM t")]
     [DataRow(SqlDialect.PostgreSql, @"SELECT E'a\''; DELETE FROM t --'")]
+    [DataRow(SqlDialect.PostgreSql, "SELECT $$'$$; SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE; DELETE FROM work_items; SELECT $$'$$")]
+    [DataRow(SqlDialect.PostgreSql, "SELECT $tag$'$tag$; DELETE FROM work_items; SELECT $tag$'$tag$")]
+    [DataRow(SqlDialect.PostgreSql, "SELECT $$unclosed")]
+    [DataRow(SqlDialect.PostgreSql, "SELECT $Tag$case mismatch$tag$")]
     [DataRow(SqlDialect.PostgreSql, "WITH gone AS (DELETE FROM t RETURNING id) SELECT id FROM gone")]
     [DataRow(SqlDialect.Sqlite, "SELECT 1 /* a /* b */; DELETE FROM t /* */ */")]
     [DataRow(SqlDialect.Sqlite, "SELECT 'a; DELETE FROM t")]
+    [DataRow(SqlDialect.Sqlite, "SELECT `a'`; DELETE FROM work_items; SELECT `'b`")]
+    [DataRow(SqlDialect.Sqlite, "SELECT `a``'`; DELETE FROM work_items; SELECT `'b`")]
+    [DataRow(SqlDialect.Sqlite, "SELECT `unclosed")]
     [DataRow(SqlDialect.SqlServer, "SELECT 1 /* a /* b */ DELETE FROM t")]
     public void ReadOnlyGuard_IsNotFooledByQuotesAndComments(SqlDialect dialect, string sql) =>
         Assert.ThrowsExactly<InvalidOperationException>(() => ReadOnlySql.Ensure(sql, dialect));
@@ -342,6 +360,36 @@ public sealed class SqlServerSqlTests
             {
                 ParseTSql(sql, "RecordedCommand");
             }
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // Bug caught: concurrent Development startups racing on ApplySeedScriptsAsync without acquiring the SQL Server session lock.
+    [TestMethod]
+    public async Task SeedRunner_ForSqlServer_AcquiresAppLockAndReleasesLock()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"tabularasa-tsql-seed-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(tempDir, "001_seed.sql"),
+                "INSERT INTO t_seed (id) VALUES (1);",
+                TestContext.CancellationToken);
+
+            var recorder = new RecordingSqlServerFactory();
+            var runner = new SqlMigrationRunner(recorder, SqlDialect.SqlServer);
+
+            var applied = await runner.ApplySeedScriptsAsync(tempDir, TestContext.CancellationToken);
+
+            Assert.AreEqual(1, applied);
+            Assert.HasCount(3, recorder.Commands);
+            Assert.Contains("sp_getapplock", recorder.Commands[0]);
+            Assert.Contains("INSERT INTO t_seed", recorder.Commands[1]);
+            Assert.Contains("sp_releaseapplock", recorder.Commands[2]);
         }
         finally
         {

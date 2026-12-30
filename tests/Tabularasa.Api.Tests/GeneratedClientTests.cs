@@ -5,13 +5,13 @@ namespace Tabularasa.Api.Tests;
 
 /// <summary>The client that Kiota generated fits the API it was generated from.</summary>
 [TestClass]
-public sealed class GeneratedClientTests : IDisposable
+public sealed class GeneratedClientTests : IAsyncDisposable
 {
     private readonly ApiFixture _api = new();
 
     public TestContext TestContext { get; set; } = null!;
 
-    public void Dispose() => _api.Dispose();
+    public ValueTask DisposeAsync() => _api.DisposeAsync();
 
     [TestMethod]
     public async Task AWorkItem_IsCreatedReadMovedAndDeleted()
@@ -20,18 +20,23 @@ public sealed class GeneratedClientTests : IDisposable
 
         var created = await workItems.PostAsync(
             new CreateWorkItemRequest { Code = "US-1", Title = "Erfassen" }, cancellationToken: TestContext.CancellationToken);
+        Assert.IsNotNull(created);
+        Assert.IsNotNull(created.Id);
         Assert.AreEqual(
-            ("US-1", "Erfassen", WorkItemStatusDto.Open, 1), (created!.Code, created.Title, created.Status, created.Version));
+            ("US-1", "Erfassen", WorkItemStatusDto.Open, 1), (created.Code, created.Title, created.Status, created.Version));
 
-        var moved = await workItems[created.Id!.Value].Status.PutAsync(
+        var moved = await workItems[created.Id.Value].Status.PutAsync(
             new ChangeWorkItemStatusRequest { Status = WorkItemStatusDto.Done, ExpectedVersion = 1 },
             cancellationToken: TestContext.CancellationToken);
-        Assert.AreEqual((WorkItemStatusDto.Done, 2), (moved!.Status, moved.Version));
+        Assert.IsNotNull(moved);
+        Assert.AreEqual((WorkItemStatusDto.Done, 2), (moved.Status, moved.Version));
 
         var page = await workItems.GetAsync(
             request => request.QueryParameters.Text = "erfass", TestContext.CancellationToken);
-        Assert.AreEqual(1L, page!.TotalCount);
-        Assert.AreEqual(created.Id, Assert.ContainsSingle(page.Items!).Id);
+        Assert.IsNotNull(page);
+        Assert.IsNotNull(page.Items);
+        Assert.AreEqual(1L, page.TotalCount);
+        Assert.AreEqual(created.Id, Assert.ContainsSingle(page.Items).Id);
 
         await workItems[created.Id.Value].DeleteAsync(cancellationToken: TestContext.CancellationToken);
         var gone = await Assert.ThrowsExactlyAsync<ProblemDetails>(
@@ -46,6 +51,7 @@ public sealed class GeneratedClientTests : IDisposable
             new CreateWorkItemRequest { Code = " ", Title = "x" }, cancellationToken: TestContext.CancellationToken));
 
         Assert.AreEqual((int)HttpStatusCode.BadRequest, error.ResponseStatusCode);
-        Assert.AreSequenceEqual(["Code"], error.Errors!.AdditionalData.Keys);
+        Assert.IsNotNull(error.Errors);
+        Assert.AreSequenceEqual(["Code"], error.Errors.AdditionalData.Keys);
     }
 }

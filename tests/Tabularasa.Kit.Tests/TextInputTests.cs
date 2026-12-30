@@ -40,17 +40,9 @@ public sealed class TextInputTests
     [DataRow("en-US", " \u00A0+42,5\t", "42.5")]
     public void Decimal_ParsesUnambiguousInputIndependentOfMachineCulture(string culture, string raw, string expected)
     {
-        var previous = CultureInfo.CurrentCulture;
-        try
-        {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
-            var parsed = Value(TextInput.ParseDecimal(raw, "Amount"));
-            Assert.AreEqual(decimal.Parse(expected, CultureInfo.InvariantCulture), parsed);
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = previous;
-        }
+        using var _ = new CultureScope(culture);
+        var parsed = Value(TextInput.ParseDecimal(raw, "Amount"));
+        Assert.AreEqual(decimal.Parse(expected, CultureInfo.InvariantCulture), parsed);
     }
 
     // Fails if Decimal silently guesses a format for ambiguous single-separator values like "1.234" or "1,234".
@@ -147,27 +139,19 @@ public sealed class TextInputTests
     [TestMethod]
     public void Date_ParsesIsoAndGermanAndRequiresExplicitFormatForAmbiguousDates()
     {
-        var previous = CultureInfo.CurrentCulture;
-        try
-        {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
-            Assert.AreEqual(new DateOnly(2026, 12, 31), Value(TextInput.ParseDate("2026-12-31")));
-            Assert.AreEqual(new DateOnly(2026, 12, 31), Value(TextInput.ParseDate("31.12.2026")));
-            Assert.AreEqual(new DateOnly(2026, 2, 1), Value(TextInput.ParseDate("1.2.2026")));
+        using var _ = new CultureScope("en-US");
+        Assert.AreEqual(new DateOnly(2026, 12, 31), Value(TextInput.ParseDate("2026-12-31")));
+        Assert.AreEqual(new DateOnly(2026, 12, 31), Value(TextInput.ParseDate("31.12.2026")));
+        Assert.AreEqual(new DateOnly(2026, 2, 1), Value(TextInput.ParseDate("1.2.2026")));
 
-            Assert.AreEqual(ErrorKind.Validation, Failure(TextInput.ParseDate("01/02/2026")).Kind);
-            Assert.AreEqual(ErrorKind.Validation, Failure(TextInput.ParseDate("31.12.26")).Kind);
-            Assert.AreEqual(ErrorKind.Validation, Failure(TextInput.ParseDate("31-12-2026")).Kind);
-            Assert.AreEqual(ErrorKind.Validation, Failure(TextInput.ParseDate("2026-02-29")).Kind);
+        Assert.AreEqual(ErrorKind.Validation, Failure(TextInput.ParseDate("01/02/2026")).Kind);
+        Assert.AreEqual(ErrorKind.Validation, Failure(TextInput.ParseDate("31.12.26")).Kind);
+        Assert.AreEqual(ErrorKind.Validation, Failure(TextInput.ParseDate("31-12-2026")).Kind);
+        Assert.AreEqual(ErrorKind.Validation, Failure(TextInput.ParseDate("2026-02-29")).Kind);
 
-            Assert.AreEqual(new DateOnly(2026, 2, 1), Value(TextInput.ParseDateExact("01/02/2026", "dd/MM/yyyy")));
-            Assert.AreEqual(new DateOnly(2026, 1, 2), Value(TextInput.ParseDateExact("01/02/2026", "MM/dd/yyyy")));
-            Assert.AreEqual(new DateOnly(2026, 12, 31), Value(TextInput.ParseDateExact("20261231", "yyyyMMdd")));
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = previous;
-        }
+        Assert.AreEqual(new DateOnly(2026, 2, 1), Value(TextInput.ParseDateExact("01/02/2026", "dd/MM/yyyy")));
+        Assert.AreEqual(new DateOnly(2026, 1, 2), Value(TextInput.ParseDateExact("01/02/2026", "MM/dd/yyyy")));
+        Assert.AreEqual(new DateOnly(2026, 12, 31), Value(TextInput.ParseDateExact("20261231", "yyyyMMdd")));
     }
 
     // Fails if DateTimeOffset silently attaches the local machine time zone to an offset-less ISO timestamp.
@@ -189,4 +173,17 @@ public sealed class TextInputTests
     private static T Value<T>(Result<T> result) => Assert.IsInstanceOfType<Result<T>.Success>(result).Value;
 
     private static AppError Failure<T>(Result<T> result) => Assert.IsInstanceOfType<Result<T>.Failure>(result).Error;
+
+    private sealed class CultureScope : IDisposable
+    {
+        private readonly CultureInfo _previous;
+
+        public CultureScope(string cultureName)
+        {
+            _previous = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultureName);
+        }
+
+        public void Dispose() => CultureInfo.CurrentCulture = _previous;
+    }
 }

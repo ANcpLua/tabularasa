@@ -13,6 +13,7 @@ public sealed class WorkItemsPageModel(TabularasaClient client)
         new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
 
     private readonly TabularasaClient _client = client ?? throw new ArgumentNullException(nameof(client));
+    private int _pageSize = DefaultPageSize;
 
     public IReadOnlyList<WorkItemDto> Items { get; private set; } = [];
 
@@ -20,7 +21,15 @@ public sealed class WorkItemsPageModel(TabularasaClient client)
 
     public int Page { get; private set; } = 1;
 
-    public int PageSize { get; init; } = DefaultPageSize;
+    public int PageSize
+    {
+        get => _pageSize;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value, nameof(PageSize));
+            _pageSize = value;
+        }
+    }
 
     public int TotalPages => TotalCount <= 0 ? 1 : (int)((TotalCount + PageSize - 1) / PageSize);
 
@@ -63,32 +72,32 @@ public sealed class WorkItemsPageModel(TabularasaClient client)
         _ => "Unbekannt",
     };
 
-    public Task LoadAsync(CancellationToken cancellationToken = default) => RunAsync(() => LoadCoreAsync(cancellationToken), cancellationToken);
+    public Task LoadAsync(CancellationToken cancellationToken = default) => RunAsync(
+        () => LoadCoreAsync(Page, cancellationToken),
+        cancellationToken);
 
-    public Task SearchAsync(CancellationToken cancellationToken = default)
-    {
+    public Task SearchAsync(CancellationToken cancellationToken = default) => RunAsync(
         // A new filter can have fewer pages than the current one, so always start on page 1.
-        Page = 1;
-        return LoadAsync(cancellationToken);
-    }
+        () => LoadCoreAsync(1, cancellationToken),
+        cancellationToken);
 
-    public Task ResetSearchAsync(CancellationToken cancellationToken = default)
-    {
-        SearchText = "";
-        StatusFilter = null;
-        Page = 1;
-        return LoadAsync(cancellationToken);
-    }
+    public Task ResetSearchAsync(CancellationToken cancellationToken = default) => RunAsync(
+        () =>
+        {
+            SearchText = "";
+            StatusFilter = null;
+            return LoadCoreAsync(1, cancellationToken);
+        },
+        cancellationToken);
 
     public Task GoToPageAsync(int pageNumber, CancellationToken cancellationToken = default)
     {
-        if (pageNumber < 1 || pageNumber > TotalPages || pageNumber == Page)
+        if (IsBusy || pageNumber < 1 || pageNumber > TotalPages || pageNumber == Page)
         {
             return Task.CompletedTask;
         }
 
-        Page = pageNumber;
-        return LoadAsync(cancellationToken);
+        return RunAsync(() => LoadCoreAsync(pageNumber, cancellationToken), cancellationToken);
     }
 
     public Task CreateAsync(CancellationToken cancellationToken = default) => RunAsync(
@@ -108,7 +117,7 @@ public sealed class WorkItemsPageModel(TabularasaClient client)
 
             NewCode = "";
             NewTitle = "";
-            await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
+            await LoadCoreAsync(Page, cancellationToken).ConfigureAwait(false);
         },
         cancellationToken);
 
@@ -137,7 +146,7 @@ public sealed class WorkItemsPageModel(TabularasaClient client)
             var updated = ((Result<WorkItemDto>.Success)result).Value;
             if (StatusFilter is not null)
             {
-                await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
+                await LoadCoreAsync(Page, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -170,16 +179,16 @@ public sealed class WorkItemsPageModel(TabularasaClient client)
         }
     }
 
-    private async Task LoadCoreAsync(CancellationToken cancellationToken)
+    private async Task LoadCoreAsync(int requestedPage, CancellationToken cancellationToken)
     {
-        var result = await FetchPageAsync(Page, cancellationToken).ConfigureAwait(false);
+        var result = await FetchPageAsync(requestedPage, cancellationToken).ConfigureAwait(false);
         if (result is Result<WorkItemPageDto>.Failure failed)
         {
             ApplyError(failed.Error);
             return;
         }
 
-        ApplyPage(((Result<WorkItemPageDto>.Success)result).Value);
+        ApplyPage(((Result<WorkItemPageDto>.Success)result).Value, requestedPage);
 
         // If the last row on this page disappeared under a filter, step back to the last non-empty page.
         if (Items.Count > 0 || TotalCount <= 0 || Page <= TotalPages)
@@ -187,15 +196,15 @@ public sealed class WorkItemsPageModel(TabularasaClient client)
             return;
         }
 
-        Page = TotalPages;
-        var adjusted = await FetchPageAsync(Page, cancellationToken).ConfigureAwait(false);
+        var fallbackPage = TotalPages;
+        var adjusted = await FetchPageAsync(fallbackPage, cancellationToken).ConfigureAwait(false);
         if (adjusted is Result<WorkItemPageDto>.Failure retryFailed)
         {
             ApplyError(retryFailed.Error);
             return;
         }
 
-        ApplyPage(((Result<WorkItemPageDto>.Success)adjusted).Value);
+        ApplyPage(((Result<WorkItemPageDto>.Success)adjusted).Value, fallbackPage);
     }
 
     private Task<Result<WorkItemPageDto>> FetchPageAsync(int pageNumber, CancellationToken cancellationToken) =>
@@ -209,11 +218,11 @@ public sealed class WorkItemsPageModel(TabularasaClient client)
             },
             cancellationToken));
 
-    private void ApplyPage(WorkItemPageDto page)
+    private void ApplyPage(WorkItemPageDto page, int requestedPage)
     {
         Items = page.Items ?? [];
         TotalCount = page.TotalCount ?? Items.Count;
-        Page = page.Page is > 0 ? page.Page.Value : Page;
+        Page = page.Page is > 0 ? page.Page.Value : requestedPage;
     }
 
     private void ApplyCreateError(AppError error)

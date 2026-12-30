@@ -6,7 +6,7 @@ validation instead of passing silently.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 import json
 import math
 from pathlib import Path
@@ -38,6 +38,7 @@ _INT64_MAX = 2**63 - 1
 _UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _DATETIME_RE = re.compile(
     r"^(?P<head>\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2})(?:\.(?P<frac>\d+))?(?P<tz>[Zz]|[+-]\d{2}:\d{2})$"
 )
@@ -109,6 +110,16 @@ def _json_equal(left: Any, right: Any) -> bool:
 
 def _is_valid_uuid(value: str) -> bool:
     return bool(_UUID_RE.match(value))
+
+
+def _is_valid_date(value: str) -> bool:
+    if not _DATE_RE.match(value):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _is_valid_datetime(value: str) -> bool:
@@ -477,7 +488,7 @@ class OpenApiValidator:
             fmt = schema["format"]
             if fmt == "uuid" and isinstance(value, str) and not _is_valid_uuid(value):
                 errors.append(f"{path}: ungültige UUID {value!r}")
-            elif fmt == "date" and isinstance(value, str) and not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])", value):
+            elif fmt == "date" and isinstance(value, str) and not _is_valid_date(value):
                 errors.append(f"{path}: ungültiger date-Wert {value!r}")
             elif fmt == "date-time" and isinstance(value, str) and not _is_valid_datetime(value):
                 errors.append(f"{path}: ungültiger date-time-Wert {value!r}")

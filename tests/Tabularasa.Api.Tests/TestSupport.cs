@@ -124,7 +124,8 @@ internal static class ProblemAssert
         HttpResponseMessage response, HttpStatusCode expectedStatus, CancellationToken cancellationToken)
     {
         Assert.AreEqual(expectedStatus, response.StatusCode);
-        Assert.AreEqual("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.IsNotNull(response.Content.Headers.ContentType);
+        Assert.AreEqual("application/problem+json", response.Content.Headers.ContentType.MediaType);
 
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         var json = JsonDocument.Parse(body);

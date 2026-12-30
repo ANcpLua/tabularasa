@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Tabularasa.Kit;
 
 /// <summary>Explicit rounding and cent-exact allocation for monetary amounts.</summary>
@@ -133,7 +135,9 @@ public static class Money
         if (Math.Round(total, decimals, MidpointRounding.ToZero) != total)
         {
             throw new ArgumentException(
-                $"Total {total} has more than {decimals} decimal places. Round it first with Money.Round.",
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Total {total} has more than {decimals} decimal places. Round it first with Money.Round."),
                 nameof(total));
         }
     }

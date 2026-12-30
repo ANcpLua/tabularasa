@@ -78,13 +78,6 @@ internal static class ReadOnlySql
             return s_writes.Contains(token.Text);
         }
 
-        // Behind a number the word can begin with the rest of the number: 1e5DELETE, 0x1FDROP.
-        if (token.Glued && before.Kind == Kind.Number)
-        {
-            return s_writes.Concat(SqlServerCommands)
-                .Any(command => token.Text.EndsWith(command, StringComparison.OrdinalIgnoreCase));
-        }
-
         // NEXT VALUE FOR takes a number from a sequence, and it is gone. FETCH NEXT and a column "value" are fine.
         return s_writes.Contains(token.Text) || SqlServerCommands.Contains(token.Text)
             || (token.Is("VALUE") && before.Is("NEXT"));
@@ -127,7 +120,14 @@ internal static class ReadOnlySql
             }
 
             Kind kind;
-            if (c is '\'' or '"' || (c == '[' && dialect != SqlDialect.PostgreSql)) // a[1] is an array in PostgreSQL
+            if (dialect == SqlDialect.PostgreSql && c == '$' && TryReadDollarQuote(sql, i, out var dollarEnd))
+            {
+                i = dollarEnd;
+                kind = Kind.Quoted;
+            }
+            else if (c is '\'' or '"'
+                || (c == '[' && dialect != SqlDialect.PostgreSql) // a[1] is an array in PostgreSQL
+                || (c == '`' && dialect == SqlDialect.Sqlite))
             {
                 var escapes = dialect == SqlDialect.PostgreSql && c == '\'' && glued && tokens[^1].Is("E"); // E'it\'s'
                 i = EndOfQuote(sql, i, c == '[' ? ']' : c, escapes);
@@ -140,7 +140,7 @@ internal static class ReadOnlySql
             }
             else if (char.IsAsciiDigit(c))
             {
-                i = EndOf(sql, i, static c => char.IsAsciiDigit(c) || c == '.');
+                i = ReadNumber(sql, i, dialect);
                 kind = Kind.Number;
             }
             else
@@ -158,6 +158,105 @@ internal static class ReadOnlySql
 
     private static bool StartsWith(string sql, int index, string text) =>
         string.CompareOrdinal(sql, index, text, 0, text.Length) == 0;
+
+    private static int ReadNumber(string sql, int start, SqlDialect dialect)
+    {
+        var i = start;
+        if (sql[i] == '0' && i + 1 < sql.Length && sql[i + 1] is 'x' or 'X')
+        {
+            return EndOf(sql, i + 2, char.IsAsciiHexDigit);
+        }
+
+        i = EndOf(sql, i, char.IsAsciiDigit);
+        if (i < sql.Length && sql[i] == '.')
+        {
+            i = EndOf(sql, i + 1, char.IsAsciiDigit);
+        }
+
+        if (i < sql.Length && sql[i] is 'e' or 'E')
+        {
+            var exponent = i + 1;
+            if (exponent < sql.Length && sql[exponent] is '+' or '-')
+            {
+                if (exponent + 1 < sql.Length && char.IsAsciiDigit(sql[exponent + 1]))
+                {
+                    return EndOf(sql, exponent + 1, char.IsAsciiDigit);
+                }
+
+                // T-SQL treats bare `1e` as a float literal (`SELECT 1eDELETE t` is two statements).
+                return dialect == SqlDialect.SqlServer ? i + 1 : i;
+            }
+
+            if (exponent < sql.Length && char.IsAsciiDigit(sql[exponent]))
+            {
+                return EndOf(sql, exponent, char.IsAsciiDigit);
+            }
+
+            if (dialect == SqlDialect.SqlServer)
+            {
+                return i + 1;
+            }
+        }
+
+        return i;
+    }
+
+    /// <summary>
+    /// Reads a PostgreSQL dollar-quoted string (<c>$$...$$</c> or <c>$tag$...$tag$</c>) following PostgreSQL's
+    /// <c>dolq_start</c>/<c>dolq_cont</c> rules so positional parameters (<c>$1</c>) and bare <c>$name</c> stay untouched.
+    /// </summary>
+    private static bool TryReadDollarQuote(string sql, int start, out int end)
+    {
+        var next = start + 1;
+        if (next >= sql.Length)
+        {
+            end = start;
+            return false;
+        }
+
+        int delimiterEnd;
+        if (sql[next] == '$')
+        {
+            delimiterEnd = next + 1;
+        }
+        else if (IsDollarTagStart(sql[next]))
+        {
+            var j = next + 1;
+            while (j < sql.Length && IsDollarTagContinuation(sql[j]))
+            {
+                j++;
+            }
+
+            if (j >= sql.Length || sql[j] != '$')
+            {
+                end = start;
+                return false;
+            }
+
+            delimiterEnd = j + 1;
+        }
+        else
+        {
+            end = start;
+            return false;
+        }
+
+        var delimiter = sql.AsSpan(start, delimiterEnd - start);
+        var closeOffset = sql.AsSpan(delimiterEnd).IndexOf(delimiter, StringComparison.Ordinal);
+        if (closeOffset < 0)
+        {
+            throw new InvalidOperationException("Read-only queries must close every quote.");
+        }
+
+        end = delimiterEnd + closeOffset + delimiter.Length;
+        return true;
+    }
+
+    private static bool IsDollarTagStart(char c) =>
+        char.IsAsciiLetter(c) || c == '_' || c >= '\u0080';
+
+    private static bool IsDollarTagContinuation(char c) =>
+        char.IsAsciiLetterOrDigit(c) || c == '_' || c >= '\u0080';
 
     private static int EndOf(string sql, int start, Func<char, bool> belongs)
     {

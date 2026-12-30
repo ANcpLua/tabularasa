@@ -147,6 +147,7 @@
     private static readonly CultureInfo s_german = CultureInfo.GetCultureInfo("de-DE");
     private readonly CancellationTokenSource _disposed = new();
     private CancellationToken _closed; // read once: a late click may still come when the source is disposed
+    private int _isDisposed;
 
     protected override Task OnInitializedAsync()
     {
@@ -176,6 +177,11 @@
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _isDisposed, 1) != 0)
+        {
+            return;
+        }
+
         _disposed.Cancel();
         _disposed.Dispose();
     }

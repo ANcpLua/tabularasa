@@ -9,8 +9,14 @@ namespace Tabularasa.Web.Tests;
 internal sealed record RecordedRequest(HttpMethod Method, Uri Uri, string? Body);
 
 /// <summary>Minimal in-memory HTTP transport so client and page tests run through real Kiota serialization without sockets.</summary>
-internal sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+internal sealed class StubHttpMessageHandler(
+    Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
 {
+    public StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)
+        : this((request, _) => Task.FromResult(responder(request)))
+    {
+    }
+
     public List<RecordedRequest> Requests { get; } = [];
 
     public static HttpResponseMessage Json(HttpStatusCode status, string json) => new(status)
@@ -40,6 +46,6 @@ internal sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpRespon
             ? null
             : await request.Content.ReadAsStringAsync(cancellationToken);
         Requests.Add(new RecordedRequest(request.Method, request.RequestUri!, body));
-        return responder(request);
+        return await responder(request, cancellationToken);
     }
 }

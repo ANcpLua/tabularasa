@@ -106,6 +106,7 @@ public abstract class DatabaseTests : DatabaseTestBase
 
     // Bug caught: two parallel startups racing on schema_migrations creation or both applying migrations / crashing with busy or duplicate table.
     [TestMethod]
+    [Timeout(10_000, CooperativeCancellation = true)]
     public async Task MigrationRunner_SerializesConcurrentStartsSoOnlyOneApplies()
     {
         var migrationsDir = FindRepoPath("sql", "migrations");
@@ -142,6 +143,33 @@ public abstract class DatabaseTests : DatabaseTestBase
 
         Assert.AreSequenceEqual(["US-001"], openItems.Select(static item => item.Code));
         Assert.AreSequenceEqual(["US-002"], doneItems.Select(static item => item.Code));
+    }
+
+    // Bug caught: two concurrent Development startups with SeedAtStart colliding on SQLITE_BUSY or racing on INSERT WHERE NOT EXISTS.
+    [TestMethod]
+    [Timeout(10_000, CooperativeCancellation = true)]
+    public async Task Seed_SerializesConcurrentStartsWithoutCollision()
+    {
+        await MigrateAsync();
+        var seedDir = FindRepoPath("sql", "seed");
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var tasks = Enumerable.Range(0, 6).Select(_ => Task.Run(async () =>
+        {
+            var runner = new SqlMigrationRunner(Database.Factory, Database.Dialect);
+            await startGate.Task;
+            return await runner.ApplySeedScriptsAsync(seedDir, TestContext.CancellationToken);
+        }, TestContext.CancellationToken)).ToArray();
+
+        startGate.SetResult();
+        var counts = await Task.WhenAll(tasks);
+
+        foreach (var count in counts)
+        {
+            Assert.AreEqual(1, count);
+        }
+
+        Assert.AreEqual(2L, (await SearchAsync(new WorkItemFilter())).TotalCount);
     }
 
     // Bug caught: a repository opening its own connection instead of joining the active DbTransactionScope, leaving step 1 committed on abort.
@@ -227,6 +255,45 @@ public abstract class DatabaseTests : DatabaseTestBase
             var second = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
                 async () => await Repository.GetByCodeAsync("US-1", ct));
             Assert.Contains("one after the other", second.Message);
+        }, TestContext.CancellationToken);
+    }
+
+    // Bug caught: disposing an already-returned lease twice clears the lock of a subsequent active lease.
+    [TestMethod]
+    public async Task TransactionScope_DisposingALeaseTwiceDoesNotReleaseTheNextLease()
+    {
+        await MigrateAsync();
+
+        await DbTransactionScope.RunAsync(Database.Factory, async (_, ct) =>
+        {
+            var first = await Database.Factory.AcquireConnectionAsync(ct);
+            await first.DisposeAsync();
+
+            await using var second = await Database.Factory.AcquireConnectionAsync(ct);
+            await first.DisposeAsync(); // must be a no-op, not clear second's lock
+
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                async () => await Database.Factory.AcquireConnectionAsync(ct));
+        }, TestContext.CancellationToken);
+    }
+
+    // Bug caught: calling CommitAsync while a lease is open, or issuing further queries after CommitAsync in the same scope.
+    [TestMethod]
+    public async Task TransactionScope_RejectsCommitWhileLeaseIsActive_AndUseAfterCommit()
+    {
+        await MigrateAsync();
+
+        await DbTransactionScope.RunAsync(Database.Factory, async (tx, ct) =>
+        {
+            await using (var _ = await Database.Factory.AcquireConnectionAsync(ct))
+            {
+                await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => tx.CommitAsync(ct));
+            }
+
+            await tx.CommitAsync(ct);
+
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                async () => await Repository.GetByCodeAsync("US-1", ct));
         }, TestContext.CancellationToken);
     }
 
@@ -409,4 +476,109 @@ public sealed class PostgresDatabaseTests : DatabaseTests
 public sealed class SqlServerDatabaseTests : DatabaseTests
 {
     internal override TestDatabase CreateDatabase() => new SqlServerTestDatabase();
+}
+
+[TestClass]
+public sealed class DbTransactionScopeCleanupTests
+{
+    public TestContext TestContext { get; set; } = null!;
+
+    // Bug caught: a throwing transaction/connection DisposeAsync on rollback masking the real work exception.
+    [TestMethod]
+    public async Task RunAsync_PreservesWorkExceptionWhenRollbackAndDisposeFail()
+    {
+        var factory = new FaultingConnectionFactory(throwOnRollback: true, throwOnDispose: true);
+
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            DbTransactionScope.RunAsync(
+                factory,
+                static (_, _) => Task.FromException(new InvalidOperationException("business boom")),
+                TestContext.CancellationToken));
+
+        Assert.AreEqual("business boom", ex.Message);
+    }
+
+    // Bug caught: silently swallowing rollback failure when work returns normally without calling CommitAsync.
+    [TestMethod]
+    public async Task RunAsync_SurfacesRollbackFailureOnNormalEarlyReturn()
+    {
+        var factory = new FaultingConnectionFactory(throwOnRollback: true, throwOnDispose: false);
+
+        var ex = await Assert.ThrowsExactlyAsync<FaultingDbException>(() =>
+            DbTransactionScope.RunAsync(
+                factory,
+                static (_, _) => Task.FromResult("not committed"),
+                TestContext.CancellationToken));
+
+        Assert.AreEqual("rollback broke", ex.Message);
+    }
+
+    private sealed class FaultingDbException(string message) : DbException(message);
+
+    private sealed class FaultingConnectionFactory(bool throwOnRollback, bool throwOnDispose) : IDbConnectionFactory
+    {
+        public SqlDialect Dialect => SqlDialect.Sqlite;
+
+        public bool IsUniqueViolation(DbException exception) => false;
+
+        public Task<DbConnection> OpenConnectionAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<DbConnection>(new FaultingConnection(throwOnRollback, throwOnDispose));
+    }
+
+    private sealed class FaultingConnection(bool throwOnRollback, bool throwOnDispose) : DbConnection
+    {
+        private System.Data.ConnectionState _state = System.Data.ConnectionState.Open;
+
+        [System.Diagnostics.CodeAnalysis.AllowNull]
+        public override string ConnectionString { get; set; } = "";
+
+        public override string Database => "fake";
+
+        public override string DataSource => "fake";
+
+        public override string ServerVersion => "1.0";
+
+        public override System.Data.ConnectionState State => _state;
+
+        public override void ChangeDatabase(string databaseName)
+        {
+        }
+
+        public override void Close() => _state = System.Data.ConnectionState.Closed;
+
+        public override void Open() => _state = System.Data.ConnectionState.Open;
+
+        protected override DbTransaction BeginDbTransaction(System.Data.IsolationLevel isolationLevel) =>
+            new FaultingTransaction(this, throwOnRollback, throwOnDispose);
+
+        protected override DbCommand CreateDbCommand() => throw new NotSupportedException();
+
+        public override ValueTask DisposeAsync() =>
+            throwOnDispose ? ValueTask.FromException(new FaultingDbException("connection dispose broke")) : base.DisposeAsync();
+    }
+
+    private sealed class FaultingTransaction(DbConnection connection, bool throwOnRollback, bool throwOnDispose) : DbTransaction
+    {
+        public override System.Data.IsolationLevel IsolationLevel => System.Data.IsolationLevel.ReadCommitted;
+
+        protected override DbConnection DbConnection => connection;
+
+        public override void Commit()
+        {
+        }
+
+        public override void Rollback()
+        {
+            if (throwOnRollback)
+            {
+                throw new FaultingDbException("rollback broke");
+            }
+        }
+
+        public override Task RollbackAsync(CancellationToken cancellationToken = default) =>
+            throwOnRollback ? Task.FromException(new FaultingDbException("rollback broke")) : Task.CompletedTask;
+
+        public override ValueTask DisposeAsync() =>
+            throwOnDispose ? ValueTask.FromException(new FaultingDbException("transaction dispose broke")) : base.DisposeAsync();
+    }
 }

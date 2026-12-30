@@ -25,7 +25,7 @@ public sealed class ErrorHandlingApiTests
         await using var api = new ApiFixture();
         using var http = api.CreateClient();
         using var body = new StringContent(
-            $$"""{"status":{{status}},"expectedVersion":1}""", System.Text.Encoding.UTF8, "application/json");
+            $$"""{"status":{{status}},"expectedVersion":1}""", Encoding.UTF8, "application/json");
 
         using var response = await http.PutAsync($"/api/work-items/{Guid.NewGuid()}/status", body, TestContext.CancellationToken);
 
@@ -34,8 +34,8 @@ public sealed class ErrorHandlingApiTests
 
     /// <summary>Catches missing UseStatusCodePages or missing traceId customization on 404 (even with Accept: text/plain).</summary>
     [TestMethod]
-    [DataRow("application/json", DisplayName = "default JSON client")]
-    [DataRow("text/plain", DisplayName = "non-JSON Accept header")]
+    [DataRow("application/json", ArgumentsDisplayName = "default JSON client")]
+    [DataRow("text/plain", ArgumentsDisplayName = "non-JSON Accept header")]
     public async Task UnknownRoute_Returns404ProblemDetailsWithTraceId(string accept)
     {
         await using var api = new ApiFixture();
@@ -198,7 +198,9 @@ public sealed class ErrorHandlingApiTests
         using (json)
         {
             Assert.IsTrue(json.RootElement.TryGetProperty("detail", out var detail));
-            Assert.Contains("SELECT", detail.GetString()!, StringComparison.Ordinal);
+            var detailText = detail.GetString();
+            Assert.IsNotNull(detailText);
+            Assert.Contains("SELECT", detailText, StringComparison.Ordinal);
         }
     }
 

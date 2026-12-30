@@ -113,9 +113,9 @@ public sealed class ClientCallsTests
 
     // Bug caught: wrong HTTP status mapping or missing base ApiException handling for unmapped 403 responses.
     [TestMethod]
-    [DataRow(HttpStatusCode.NotFound, ErrorKind.NotFound, "work_item.not_found", """{"status":404,"detail":"Missing","code":"work_item.not_found"}""", DisplayName = "404 ProblemDetails")]
-    [DataRow(HttpStatusCode.Unauthorized, ErrorKind.Forbidden, "unauthorized", """{"status":401,"title":"Unauthorized"}""", DisplayName = "401 ProblemDetails")]
-    [DataRow(HttpStatusCode.Forbidden, ErrorKind.Forbidden, "forbidden", "", DisplayName = "403 plain ApiException")]
+    [DataRow(HttpStatusCode.NotFound, ErrorKind.NotFound, "work_item.not_found", """{"status":404,"detail":"Missing","code":"work_item.not_found"}""", ArgumentsDisplayName = "404 ProblemDetails")]
+    [DataRow(HttpStatusCode.Unauthorized, ErrorKind.Forbidden, "unauthorized", """{"status":401,"title":"Unauthorized"}""", ArgumentsDisplayName = "401 ProblemDetails")]
+    [DataRow(HttpStatusCode.Forbidden, ErrorKind.Forbidden, "forbidden", "", ArgumentsDisplayName = "403 plain ApiException")]
     public async Task CallAsync_MapsNotFoundUnauthorizedAndForbidden(
         HttpStatusCode status, ErrorKind expectedKind, string expectedCode, string body)
     {

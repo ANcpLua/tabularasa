@@ -53,9 +53,20 @@ public sealed class ApiFixture : WebApplicationFactory<Program>
         }
     }
 
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync().ConfigureAwait(false);
+        DeleteDatabaseFile();
+    }
+
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
+        DeleteDatabaseFile();
+    }
+
+    private void DeleteDatabaseFile()
+    {
         if (File.Exists(_database))
         {
             File.Delete(_database);

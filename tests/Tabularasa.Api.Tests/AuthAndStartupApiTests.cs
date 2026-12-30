@@ -43,9 +43,10 @@ public sealed class AuthAndStartupApiTests
         Assert.AreEqual(HttpStatusCode.Created, createdResponse.StatusCode);
         var created = await createdResponse.Content.ReadFromJsonAsync<WorkItemDto>(
             ProblemAssert.ApiJson, TestContext.CancellationToken);
+        Assert.IsNotNull(created);
 
         using var deleteResponse = await http.DeleteAsync(
-            $"/api/work-items/{created!.Id}", TestContext.CancellationToken);
+            $"/api/work-items/{created.Id}", TestContext.CancellationToken);
         using var problem = (await ProblemAssert.ReadProblemAsync(
             deleteResponse, HttpStatusCode.Forbidden, TestContext.CancellationToken)).Json;
 

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Negotiate;
 using Microsoft.AspNetCore.Authorization;
 using Tabularasa.Client;
@@ -21,6 +22,16 @@ builder.Services.AddTransient<WorkItemsPageModel>();
 if (!builder.Environment.IsDevelopment())
 {
     builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme).AddNegotiate();
+
+    // Pin Negotiate after configuration binding so Authentication:DefaultScheme cannot switch to another scheme.
+    builder.Services.PostConfigure<AuthenticationOptions>(static options =>
+    {
+        options.DefaultScheme = NegotiateDefaults.AuthenticationScheme;
+        options.DefaultAuthenticateScheme = NegotiateDefaults.AuthenticationScheme;
+        options.DefaultChallengeScheme = NegotiateDefaults.AuthenticationScheme;
+        options.DefaultForbidScheme = NegotiateDefaults.AuthenticationScheme;
+    });
+
     builder.Services.AddAuthorizationBuilder()
         .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 }

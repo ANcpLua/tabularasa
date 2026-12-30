@@ -139,6 +139,20 @@ class OpenApiSchemaTests(unittest.TestCase):
         self.assertIn("date-time", joined2)
         self.assertIn("int32", joined2)
 
+    def test_date_format_rejects_calendar_invalid_and_non_rfc3339_dates(self) -> None:
+        """Catches impossible calendar dates like Feb 31 or Apr 31 slipping past regex-only date validation."""
+        date_schema = {"type": "string", "format": "date"}
+        for valid_date in ("2026-12-30", "2024-02-29", "2000-02-29"):
+            with self.subTest(valid=valid_date):
+                res = self.validator.validate_value(date_schema, valid_date)
+                self.assertTrue(res.ok, res.summary())
+
+        for invalid_date in ("2026-02-31", "2026-04-31", "2026-02-29", "2026-06-31", "20260101", "2026-W01-1"):
+            with self.subTest(invalid=invalid_date):
+                res = self.validator.validate_value(date_schema, invalid_date)
+                self.assertFalse(res.ok, f"Invalid date {invalid_date!r} must be rejected")
+                self.assertTrue(any("date" in e for e in res.errors), res.errors)
+
     def test_unsupported_schema_features_report_cannot_check_and_never_pass_silently(self) -> None:
         """Catches silent waving-through of unsupported JSON Schema keywords, formats, $refs, or OpenAPI 3.0."""
         cases = [

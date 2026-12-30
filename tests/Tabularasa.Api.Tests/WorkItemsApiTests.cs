@@ -8,7 +8,7 @@ namespace Tabularasa.Api.Tests;
 
 /// <summary>Through HTTP, controller, service and SQL, and back.</summary>
 [TestClass]
-public sealed class WorkItemsApiTests : IDisposable
+public sealed class WorkItemsApiTests : IAsyncDisposable
 {
     private static readonly JsonSerializerOptions s_json = ProblemAssert.ApiJson;
 
@@ -16,7 +16,7 @@ public sealed class WorkItemsApiTests : IDisposable
 
     public TestContext TestContext { get; set; } = null!;
 
-    public void Dispose() => _api.Dispose();
+    public ValueTask DisposeAsync() => _api.DisposeAsync();
 
     // Bug caught: a field that the mapper forgets or fills from another one. The whole DTO is compared, not a few fields.
     [TestMethod]
@@ -29,7 +29,8 @@ public sealed class WorkItemsApiTests : IDisposable
             "/api/work-items", new CreateWorkItemRequest("US-1", "Erfassen"), s_json, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Created, createResponse.StatusCode);
         var created = await createResponse.Content.ReadFromJsonAsync<WorkItemDto>(s_json, TestContext.CancellationToken);
-        Assert.AreEqual(new WorkItemDto(created!.Id, "US-1", "Erfassen", WorkItemStatusDto.Open, created.CreatedUtc, 1), created);
+        Assert.IsNotNull(created);
+        Assert.AreEqual(new WorkItemDto(created.Id, "US-1", "Erfassen", WorkItemStatusDto.Open, created.CreatedUtc, 1), created);
         Assert.IsInRange(before, DateTimeOffset.UtcNow, created.CreatedUtc);
 
         using var moveResponse = await http.PutAsJsonAsync(
@@ -39,6 +40,7 @@ public sealed class WorkItemsApiTests : IDisposable
             TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, moveResponse.StatusCode);
         var moved = await moveResponse.Content.ReadFromJsonAsync<WorkItemDto>(s_json, TestContext.CancellationToken);
+        Assert.IsNotNull(moved);
         Assert.AreEqual(created with { Status = WorkItemStatusDto.Done, Version = 2 }, moved);
 
         Assert.AreEqual(moved, await http.GetFromJsonAsync<WorkItemDto>(
@@ -46,7 +48,8 @@ public sealed class WorkItemsApiTests : IDisposable
 
         var page = await http.GetFromJsonAsync<WorkItemPageDto>(
             "/api/work-items?text=erfass&page=1&pageSize=5", s_json, TestContext.CancellationToken);
-        Assert.AreEqual((1L, 1, 5), (page!.TotalCount, page.Page, page.PageSize));
+        Assert.IsNotNull(page);
+        Assert.AreEqual((1L, 1, 5), (page.TotalCount, page.Page, page.PageSize));
         Assert.AreEqual(moved, Assert.ContainsSingle(page.Items));
 
         using var deleteResponse = await http.DeleteAsync(
@@ -67,6 +70,7 @@ public sealed class WorkItemsApiTests : IDisposable
             "/api/work-items", new CreateWorkItemRequest(" ", "x"), s_json, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
         var error = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(s_json, TestContext.CancellationToken);
-        Assert.AreSequenceEqual(["Code"], error!.Errors.Keys);
+        Assert.IsNotNull(error);
+        Assert.AreSequenceEqual(["Code"], error.Errors.Keys);
     }
 }

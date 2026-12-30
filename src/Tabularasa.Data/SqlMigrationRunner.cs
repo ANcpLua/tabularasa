@@ -101,23 +101,81 @@ public sealed class SqlMigrationRunner
             .ToArray();
 
         await using var connection = await _connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        return _dialect switch
+        {
+            SqlDialect.Sqlite => await ApplySeedScriptsSqliteAsync(connection, files, cancellationToken).ConfigureAwait(false),
+            SqlDialect.PostgreSql or SqlDialect.SqlServer =>
+                await ApplySeedScriptsWithSessionLockAsync(connection, files, cancellationToken).ConfigureAwait(false),
+            _ => throw new InvalidOperationException($"Unsupported SQL dialect: {_dialect}"),
+        };
+    }
+
+    private async Task<int> ApplySeedScriptsSqliteAsync(
+        DbConnection connection,
+        string[] files,
+        CancellationToken cancellationToken)
+    {
+        await connection.ExecuteAsync(
+            new CommandDefinition("PRAGMA busy_timeout = 30000;", cancellationToken: cancellationToken)).ConfigureAwait(false);
+        await connection.ExecuteAsync(
+            new CommandDefinition("BEGIN IMMEDIATE;", cancellationToken: cancellationToken)).ConfigureAwait(false);
+
+        var active = true;
         try
         {
             foreach (var file in files)
             {
                 var rawSql = await File.ReadAllTextAsync(file, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
                 var normalizedSql = NormalizeLineEndings(rawSql);
-                await ExecuteBatchesAsync(connection, normalizedSql, transaction, cancellationToken).ConfigureAwait(false);
+                await ExecuteBatchesAsync(connection, normalizedSql, transaction: null, cancellationToken).ConfigureAwait(false);
             }
 
-            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            await connection.ExecuteAsync(
+                new CommandDefinition("COMMIT;", cancellationToken: cancellationToken)).ConfigureAwait(false);
+            active = false;
             return files.Length;
         }
-        catch
+        finally
         {
-            await CleanUpAsync(() => transaction.RollbackAsync(CancellationToken.None)).ConfigureAwait(false);
-            throw;
+            if (active)
+            {
+                await CleanUpAsync(
+                    static conn => conn.ExecuteAsync(new CommandDefinition("ROLLBACK;", cancellationToken: CancellationToken.None)),
+                    connection).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task<int> ApplySeedScriptsWithSessionLockAsync(
+        DbConnection connection,
+        string[] files,
+        CancellationToken cancellationToken)
+    {
+        await AcquireSessionLockAsync(connection, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                foreach (var file in files)
+                {
+                    var rawSql = await File.ReadAllTextAsync(file, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+                    var normalizedSql = NormalizeLineEndings(rawSql);
+                    await ExecuteBatchesAsync(connection, normalizedSql, transaction, cancellationToken).ConfigureAwait(false);
+                }
+
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                return files.Length;
+            }
+            catch
+            {
+                await CleanUpAsync(static tx => tx.RollbackAsync(CancellationToken.None), transaction).ConfigureAwait(false);
+                throw;
+            }
+        }
+        finally
+        {
+            await CleanUpAsync(ReleaseSessionLockAsync, connection).ConfigureAwait(false);
         }
     }
 
@@ -237,9 +295,11 @@ public sealed class SqlMigrationRunner
                 catch
                 {
                     outerActive = false;
-                    await CleanUpAsync(() => connection.ExecuteAsync(new CommandDefinition(
-                        "ROLLBACK TO SAVEPOINT tabularasa_migration; RELEASE SAVEPOINT tabularasa_migration; COMMIT;",
-                        cancellationToken: CancellationToken.None))).ConfigureAwait(false);
+                    await CleanUpAsync(
+                        static conn => conn.ExecuteAsync(new CommandDefinition(
+                            "ROLLBACK TO SAVEPOINT tabularasa_migration; RELEASE SAVEPOINT tabularasa_migration; COMMIT;",
+                            cancellationToken: CancellationToken.None)),
+                        connection).ConfigureAwait(false);
                     throw;
                 }
             }
@@ -253,8 +313,9 @@ public sealed class SqlMigrationRunner
         {
             if (outerActive)
             {
-                await CleanUpAsync(() => connection.ExecuteAsync(
-                    new CommandDefinition("ROLLBACK;", cancellationToken: CancellationToken.None))).ConfigureAwait(false);
+                await CleanUpAsync(
+                    static conn => conn.ExecuteAsync(new CommandDefinition("ROLLBACK;", cancellationToken: CancellationToken.None)),
+                    connection).ConfigureAwait(false);
             }
         }
     }
@@ -284,7 +345,7 @@ public sealed class SqlMigrationRunner
                 }
                 catch
                 {
-                    await CleanUpAsync(() => transaction.RollbackAsync(CancellationToken.None)).ConfigureAwait(false);
+                    await CleanUpAsync(static tx => tx.RollbackAsync(CancellationToken.None), transaction).ConfigureAwait(false);
                     throw;
                 }
             }
@@ -294,16 +355,16 @@ public sealed class SqlMigrationRunner
         finally
         {
             // Closing the connection gives the lock back as well.
-            await CleanUpAsync(() => ReleaseSessionLockAsync(connection)).ConfigureAwait(false);
+            await CleanUpAsync(ReleaseSessionLockAsync, connection).ConfigureAwait(false);
         }
     }
 
     /// <summary>Tidies up after a failure. When that fails too, the first failure is the one worth reading.</summary>
-    private static async Task CleanUpAsync(Func<Task> cleanUp)
+    private static async Task CleanUpAsync<TState>(Func<TState, Task> cleanUp, TState state)
     {
         try
         {
-            await cleanUp().ConfigureAwait(false);
+            await cleanUp(state).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is DbException or InvalidOperationException)
         {

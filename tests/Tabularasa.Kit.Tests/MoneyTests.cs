@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Tabularasa.Kit.Tests;
 
 [TestClass]
@@ -49,5 +51,17 @@ public sealed class MoneyTests
         Assert.ThrowsExactly<ArgumentException>(() => Money.Allocate(10.00m, [0m, 0m]));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Money.Allocate(10.00m, [1m, -1m]));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Money.Allocate(10.00m, 0));
+
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+            var ex = Assert.ThrowsExactly<ArgumentException>(() => Money.Allocate(10.005m, 2));
+            Assert.Contains("10.005", ex.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 }

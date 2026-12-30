@@ -14,7 +14,7 @@ indent_style = space
 indent_size = 2
 
 # Private fields: _name, and s_name when static, as in .NET itself. Without this Rider asks for other names.
-[*.cs]
+[*.{cs,razor}]
 dotnet_naming_symbols.private_static.applicable_kinds = field
 dotnet_naming_symbols.private_static.applicable_accessibilities = private
 dotnet_naming_symbols.private_static.required_modifiers = static

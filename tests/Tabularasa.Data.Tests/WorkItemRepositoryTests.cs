@@ -58,11 +58,11 @@ public abstract class WorkItemRepositoryTests : DatabaseTestBase
 
     // Bug caught: PostgreSQL LIKE being case-sensitive (returning 0 hits for "erfass"), or unescaped %, _, [, \ wildcards.
     [TestMethod]
-    [DataRow("100%", "US-1", DisplayName = "% is a percent sign and no wildcard")]
-    [DataRow("a_b", "US-2", DisplayName = "_ is an underscore and no wildcard")]
-    [DataRow("[x]", "US-3", DisplayName = "brackets are brackets")]
-    [DataRow(@"a\b", "US-6", DisplayName = "backslash is a literal backslash")]
-    [DataRow("erfass", "US-5", DisplayName = "search ignores letter case")]
+    [DataRow("100%", "US-1", ArgumentsDisplayName = "% is a percent sign and no wildcard")]
+    [DataRow("a_b", "US-2", ArgumentsDisplayName = "_ is an underscore and no wildcard")]
+    [DataRow("[x]", "US-3", ArgumentsDisplayName = "brackets are brackets")]
+    [DataRow(@"a\b", "US-6", ArgumentsDisplayName = "backslash is a literal backslash")]
+    [DataRow("erfass", "US-5", ArgumentsDisplayName = "search ignores letter case")]
     public async Task Search_FindsTheTextAsItWasTyped(string text, string expectedCode)
     {
         await MigrateAsync();

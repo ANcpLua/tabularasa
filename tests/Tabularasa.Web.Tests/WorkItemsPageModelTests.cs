@@ -117,26 +117,101 @@ public sealed class WorkItemsPageModelTests
 
     // Bug caught: a double click that creates twice and then says the number is taken.
     [TestMethod]
+    [Timeout(10_000, CooperativeCancellation = true)]
     public async Task ADoubleClick_SendsOnce()
     {
-        using var answer = new ManualResetEventSlim();
-        using var stub = new StubHttpMessageHandler(request =>
+        var requestStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseResponse = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stub = new StubHttpMessageHandler(async (request, ct) =>
         {
-            answer.Wait(TestContext.CancellationToken);
-            return request.Method == HttpMethod.Post
-                ? StubHttpMessageHandler.Json(HttpStatusCode.Created, ItemJson(s_itemId, "US-9", "Neu", "Open", version: 1))
-                : StubHttpMessageHandler.Json(HttpStatusCode.OK, PageJson(0, 1, 10));
+            if (request.Method == HttpMethod.Post)
+            {
+                requestStarted.TrySetResult();
+                await releaseResponse.Task.WaitAsync(ct);
+                return StubHttpMessageHandler.Json(HttpStatusCode.Created, ItemJson(s_itemId, "US-9", "Neu", "Open", version: 1));
+            }
+
+            return StubHttpMessageHandler.Json(HttpStatusCode.OK, PageJson(0, 1, 10));
         });
         var model = new WorkItemsPageModel(StubHttpMessageHandler.CreateClient(stub)) { NewCode = "US-9", NewTitle = "Neu" };
 
-        var first = Task.Run(() => model.CreateAsync(TestContext.CancellationToken), TestContext.CancellationToken);
-        SpinWait.SpinUntil(() => model.IsBusy, TimeSpan.FromSeconds(10));
-        var second = Task.Run(() => model.CreateAsync(TestContext.CancellationToken), TestContext.CancellationToken);
-        await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(5), TestContext.CancellationToken));
-        answer.Set();
-        await Task.WhenAll(first, second);
+        var first = model.CreateAsync(TestContext.CancellationToken);
+        await requestStarted.Task.WaitAsync(TestContext.CancellationToken);
+        Assert.IsTrue(model.IsBusy);
+
+        await model.CreateAsync(TestContext.CancellationToken);
+        releaseResponse.SetResult();
+        await first;
 
         Assert.ContainsSingle(stub.Requests.Where(static request => request.Method == HttpMethod.Post));
+    }
+
+    // Bug caught: clicking Search, Reset, or GoToPage while a request is in flight mutates Page/filters without sending a request.
+    [TestMethod]
+    [Timeout(10_000, CooperativeCancellation = true)]
+    public async Task BusyGuard_LeavesPageAndFiltersUntouchedWhileRequestIsInFlight()
+    {
+        var call = 0;
+        var inFlightStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseInFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stub = new StubHttpMessageHandler(async (_, ct) =>
+        {
+            call++;
+            if (call == 1)
+            {
+                return StubHttpMessageHandler.Json(HttpStatusCode.OK, PageJson(totalCount: 25, page: 1, pageSize: 10));
+            }
+
+            if (call == 2)
+            {
+                return StubHttpMessageHandler.Json(HttpStatusCode.OK, PageJson(totalCount: 25, page: 2, pageSize: 10));
+            }
+
+            inFlightStarted.TrySetResult();
+            await releaseInFlight.Task.WaitAsync(ct);
+            return StubHttpMessageHandler.Json(HttpStatusCode.OK, PageJson(totalCount: 25, page: 2, pageSize: 10));
+        });
+        var model = new WorkItemsPageModel(StubHttpMessageHandler.CreateClient(stub))
+        {
+            SearchText = "keep-me",
+            StatusFilter = WorkItemStatusDto.Open,
+        };
+        await model.LoadAsync(TestContext.CancellationToken);
+        await model.GoToPageAsync(2, TestContext.CancellationToken);
+        Assert.AreEqual(2, model.Page);
+
+        var inFlight = model.LoadAsync(TestContext.CancellationToken);
+        await inFlightStarted.Task.WaitAsync(TestContext.CancellationToken);
+        Assert.IsTrue(model.IsBusy);
+
+        await model.GoToPageAsync(3, TestContext.CancellationToken);
+        Assert.AreEqual(2, model.Page);
+
+        await model.SearchAsync(TestContext.CancellationToken);
+        Assert.AreEqual(2, model.Page);
+
+        await model.ResetSearchAsync(TestContext.CancellationToken);
+        Assert.AreEqual(2, model.Page);
+        Assert.AreEqual("keep-me", model.SearchText);
+        Assert.AreEqual(WorkItemStatusDto.Open, model.StatusFilter);
+
+        releaseInFlight.SetResult();
+        await inFlight;
+        Assert.HasCount(3, stub.Requests);
+    }
+
+    // Bug caught: PageSize <= 0 causes DivideByZeroException in TotalPages.
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(-5)]
+    public void PageSize_RejectsZeroOrNegative(int badPageSize)
+    {
+        using var stub = new StubHttpMessageHandler(_ =>
+            StubHttpMessageHandler.Json(HttpStatusCode.OK, PageJson(0, 1, 10)));
+        var client = StubHttpMessageHandler.CreateClient(stub);
+
+        var ex = Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new WorkItemsPageModel(client) { PageSize = badPageSize });
+        Assert.AreEqual(nameof(WorkItemsPageModel.PageSize), ex.ParamName);
     }
 
     // Bug caught: an exception in the log for everybody who closes the page while it loads.
@@ -145,10 +220,11 @@ public sealed class WorkItemsPageModelTests
     {
         using var closed = new CancellationTokenSource();
         await closed.CancelAsync();
-        using var stub = new StubHttpMessageHandler(_ => throw new OperationCanceledException(closed.Token));
+        var token = closed.Token;
+        using var stub = new StubHttpMessageHandler(_ => throw new OperationCanceledException(token));
         var model = new WorkItemsPageModel(StubHttpMessageHandler.CreateClient(stub));
 
-        await model.LoadAsync(closed.Token);
+        await model.LoadAsync(token);
 
         Assert.IsFalse(model.IsBusy);
     }
