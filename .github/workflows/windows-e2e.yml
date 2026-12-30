@@ -1,0 +1,118 @@
+name: Windows 2025 E2E Dry-Run
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+  MSBUILDDISABLENODEREUSE: "1"
+
+jobs:
+  windows-e2e:
+    runs-on: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Day-1 bootstrap.ps1 E2E (Windows PowerShell 5.1 + fresh-clone push-lock)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Write-Host "PSVersion: $($PSVersionTable.PSVersion)"
+
+          # 1. Dry-run directly in checkout
+          & powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\bootstrap.ps1 -DryRun
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # 2. Simulate a fresh workstation clone from public GitHub template and run real bootstrap.ps1
+          $cloneDir = Join-Path $env:RUNNER_TEMP 'tabularasa-fresh-clone'
+          if (Test-Path $cloneDir) { Remove-Item -Recurse -Force $cloneDir }
+          & git clone . $cloneDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & git -C $cloneDir remote set-url origin 'https://github.com/ANcpLua/tabularasa.git'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $cloneDir 'scripts\bootstrap.ps1')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Verify origin was renamed to vorlage and push is locked
+          $remotes = @(& git -C $cloneDir remote)
+          if (($remotes -contains 'origin') -or (-not ($remotes -contains 'vorlage'))) {
+            throw "Expected origin->vorlage rename, got remotes: $($remotes -join ', ')"
+          }
+          $pushUrl = ((& git -C $cloneDir remote get-url --push vorlage) -join '').Trim()
+          if ($pushUrl -ne 'GESPERRT-oeffentliches-GitHub') {
+            throw "Expected locked push URL, got: $pushUrl"
+          }
+
+          # Verify local dotnet tool (kiota) and global RefTrace (ref) work after bootstrap
+          Push-Location $cloneDir
+          try {
+            & dotnet kiota --version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+          $toolsPath = Join-Path $env:USERPROFILE '.dotnet\tools'
+          if (Test-Path $toolsPath) { $env:PATH = "$toolsPath;$env:PATH" }
+          & ref --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Day-1 bootstrap.ps1 Dry-Run (PowerShell 7 pwsh)
+        shell: pwsh
+        run: |
+          Write-Host "PSVersion: $($PSVersionTable.PSVersion)"
+          & pwsh -NoProfile -File .\scripts\bootstrap.ps1 -DryRun
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Restore, Build (Release) and OpenAPI diff check
+        shell: pwsh
+        run: |
+          dotnet --list-sdks
+          dotnet restore tabularasa.slnx -nr:false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build tabularasa.slnx --configuration Release --no-restore -nr:false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path 'openapi/tabularasa.json')) {
+            Write-Error 'openapi/tabularasa.json is missing after build.'
+            exit 1
+          }
+          git --no-pager diff --ignore-cr-at-eol --exit-code -- openapi/tabularasa.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Test (.NET / MSTest)
+        shell: pwsh
+        run: |
+          dotnet test --solution tabularasa.slnx --configuration Release --no-build --report-trx --results-directory TestResults
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Test (Python suites + dotnet new bereich + Blackbox API + inventar.py)
+        shell: pwsh
+        run: |
+          python --version
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m tools.blackbox
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $invOut = Join-Path $env:RUNNER_TEMP 'inventar-e2e.md'
+          python scripts\inventar.py tests\fixtures\altbestand --out $invOut
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path $invOut) -or (Get-Item $invOut).Length -lt 100) {
+            throw "inventar.py output missing or unexpectedly small: $invOut"
+          }
+          Write-Host "inventar.py output size: $((Get-Item $invOut).Length) bytes"
