@@ -246,13 +246,13 @@ public static class TextInput
             return Result.FieldError(field, $"{field} is required.");
         }
 
-        if (System.DateTimeOffset.TryParseExact(
+        if (DateTimeOffset.TryParseExact(
             cleaned, s_offsetTimestampFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var withOffset))
         {
             return withOffset;
         }
 
-        if (System.DateTimeOffset.TryParseExact(
+        if (DateTimeOffset.TryParseExact(
             cleaned, s_utcTimestampFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var utc))
         {
             return utc;

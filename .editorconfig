@@ -13,6 +13,31 @@ indent_size = 4
 indent_style = space
 indent_size = 2
 
+# Private fields: _name, and s_name when static, as in .NET itself. Without this Rider asks for other names.
+[*.cs]
+dotnet_naming_symbols.private_static.applicable_kinds = field
+dotnet_naming_symbols.private_static.applicable_accessibilities = private
+dotnet_naming_symbols.private_static.required_modifiers = static
+dotnet_naming_symbols.private_const.applicable_kinds = field
+dotnet_naming_symbols.private_const.applicable_accessibilities = private
+dotnet_naming_symbols.private_const.required_modifiers = const
+dotnet_naming_symbols.private_field.applicable_kinds = field
+dotnet_naming_symbols.private_field.applicable_accessibilities = private
+dotnet_naming_style.s_name.required_prefix = s_
+dotnet_naming_style.s_name.capitalization = camel_case
+dotnet_naming_style.underscore_name.required_prefix = _
+dotnet_naming_style.underscore_name.capitalization = camel_case
+dotnet_naming_style.pascal_name.capitalization = pascal_case
+dotnet_naming_rule.private_const.symbols = private_const
+dotnet_naming_rule.private_const.style = pascal_name
+dotnet_naming_rule.private_const.severity = warning
+dotnet_naming_rule.private_static.symbols = private_static
+dotnet_naming_rule.private_static.style = s_name
+dotnet_naming_rule.private_static.severity = warning
+dotnet_naming_rule.private_field.symbols = private_field
+dotnet_naming_rule.private_field.style = underscore_name
+dotnet_naming_rule.private_field.severity = warning
+
 # ASP.NET Core has no synchronization context, and a test has none either.
 [{src/Tabularasa.Api,tests}/**.cs]
 dotnet_diagnostic.CA2007.severity = none

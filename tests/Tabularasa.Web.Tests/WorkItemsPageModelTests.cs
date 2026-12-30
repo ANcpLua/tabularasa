@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using Tabularasa.Client.Models;
-using Tabularasa.Web;
 
 namespace Tabularasa.Web.Tests;
 

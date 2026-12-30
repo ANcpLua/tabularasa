@@ -25,8 +25,8 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapApiHealthChecks(ApiRoutes.Health);
-app.MapOpenApi(ApiRoutes.OpenApi).AllowAnonymous();
+app.MapApiHealthChecks("/health");
+app.MapOpenApi().AllowAnonymous(); // /openapi/v1.json
 
 // The build starts this program to write the OpenAPI document. It has no database then.
 if (!DatabaseSetup.IsOpenApiGeneration())

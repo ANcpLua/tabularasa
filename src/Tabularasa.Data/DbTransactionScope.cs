@@ -35,7 +35,7 @@ public sealed class DbTransactionScope
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(work);
-        return RunAsync<bool>(
+        return RunAsync(
             connections,
             async (scope, ct) =>
             {

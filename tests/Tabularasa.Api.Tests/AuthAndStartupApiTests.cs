@@ -4,7 +4,6 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Tabularasa.Api.Infrastructure;
 using Tabularasa.Contracts;
 
 namespace Tabularasa.Api.Tests;
