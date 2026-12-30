@@ -1,0 +1,5 @@
+* text=auto
+# These files are odd on purpose: old encodings and line ends that the inventory has to read.
+tests/fixtures/altbestand/** -text
+# A golden file is compared line by line, its line ends do not count.
+*.verified.* text
