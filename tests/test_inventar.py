@@ -418,5 +418,354 @@ class InventarSafetyAndEncodingTests(unittest.TestCase):
             self.assertEqual(unbacked, ["Telerik.UI.for.Blazor"])
 
 
+class InventarHardeningTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+
+    def test_nuget_sources_never_leak_or_crash_on_hostile_urls(self) -> None:
+        """Fails if ftp/sftp/file/backslash URLs, nuget.org subdomains, or invalid ports/IPv6 leak secrets or crash."""
+        sentinels = {
+            "ftp": "SENTINEL" + "-FTP-9101",
+            "sftp": "SENTINEL" + "-SFTP-9102",
+            "file": "SENTINEL" + "-FILE-9103",
+            "bs": "SENTINEL" + "-BS-9104",
+            "sub": "SENTINEL" + "-SUB-9105",
+            "apipath": "SENTINEL" + "-APIPATH-9106",
+            "userinfo": "SENTINEL" + "-USERINFO-9107",
+            "query": "SENTINEL" + "-QUERY-9108",
+            "portpath": "SENTINEL" + "-PORTPATH-9109",
+            "badport": "SENTINEL" + "-BADPORT-9110",
+            "hugeport": "SENTINEL" + "-HUGEPORT-9111",
+            "badipv6": "SENTINEL" + "-BADIPV6-9112",
+            "bshost": "SENTINEL" + "-BSHOST-9113",
+            "unc": "SENTINEL" + "-UNC-9114",
+            "localrel": "SENTINEL" + "-LOCALREL-9115",
+            "localwin": "SENTINEL" + "-LOCALWIN-9116",
+        }
+        with tempfile.TemporaryDirectory(prefix="tabularasa-nuget-sec-") as tmp:
+            root = pathlib.Path(tmp)
+            (root / "App.csproj").write_text(
+                '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>'
+                '<ItemGroup><PackageReference Include="DevExpress.Wpf.Core" Version="22.2.6" /></ItemGroup></Project>\n',
+                encoding="utf-8",
+            )
+            (root / "nuget.config").write_text(
+                "<configuration><packageSources>\n"
+                '  <add key="official" value="https://api.nuget.org/v3/index.json" />\n'
+                f'  <add key="ftp" value="ftp://alice:{sentinels["ftp"]}@ftp.example.com/pkgs" />\n'
+                f'  <add key="sftp" value="sftp://bob:{sentinels["sftp"]}@sftp.example.com/pkgs" />\n'
+                f'  <add key="file" value="file://carol:{sentinels["file"]}@srv/share/pkgs" />\n'
+                f'  <add key="backslash" value="https:\\\\dave:{sentinels["bs"]}@evil.example\\feed" />\n'
+                f'  <add key="subnuget" value="https://sub.nuget.org/t/{sentinels["sub"]}/index.json" />\n'
+                f'  <add key="apipath" value="https://api.nuget.org/t/{sentinels["apipath"]}/index.json" />\n'
+                f'  <add key="apiuser" value="https://eve:{sentinels["userinfo"]}@api.nuget.org/v3/index.json" />\n'
+                f'  <add key="apiquery" value="https://api.nuget.org/v3/index.json?k={sentinels["query"]}" />\n'
+                f'  <add key="privateport" value="https://u:{sentinels["portpath"]}@feeds.example.com:8443/t/tok/v3/index.json" />\n'
+                f'  <add key="badport" value="https://feeds.example.com:notaport/{sentinels["badport"]}" />\n'
+                f'  <add key="hugeport" value="https://feeds.example.com:99999/{sentinels["hugeport"]}" />\n'
+                f'  <add key="badipv6" value="https://[::1/{sentinels["badipv6"]}" />\n'
+                f'  <add key="bshost" value="https://u:{sentinels["bshost"]}@evil.example\\tok/v3" />\n'
+                f'  <add key="unc" value="\\\\srv\\{sentinels["unc"]}\\pkgs" />\n'
+                f'  <add key="localrel" value="..\\{sentinels["localrel"]}\\pkgs" />\n'
+                f'  <add key="localwin" value="C:\\{sentinels["localwin"]}\\pkgs" />\n'
+                "</packageSources></configuration>\n",
+                encoding="utf-8",
+            )
+
+            report = inventar.scan_inventory(root)
+            md = inventar.render_markdown(report)
+            js = inventar.render_json(report)
+
+            for label, secret in sentinels.items():
+                with self.subTest(secret=label):
+                    self.assertNotIn(secret, md)
+                    self.assertNotIn(secret, js)
+
+            by_key = {s.key: s.display_location for s in report.nuget_sources}
+            self.assertEqual(by_key["official"], "https://api.nuget.org/v3/index.json")
+            self.assertEqual(by_key["subnuget"], "https://sub.nuget.org")
+            self.assertEqual(by_key["apipath"], "https://api.nuget.org")
+            self.assertEqual(by_key["apiuser"], "https://api.nuget.org")
+            self.assertEqual(by_key["apiquery"], "https://api.nuget.org")
+            self.assertEqual(by_key["privateport"], "https://feeds.example.com")
+            self.assertEqual(by_key["unc"], "Netzwerkordner")
+            self.assertEqual(by_key["localrel"], "lokaler Ordner")
+            self.assertEqual(by_key["localwin"], "lokaler Ordner")
+            for k in ("ftp", "sftp", "file", "backslash", "badport", "hugeport", "badipv6", "bshost"):
+                with self.subTest(unreadable_key=k):
+                    self.assertEqual(by_key[k], "Adresse nicht lesbar")
+
+    def test_find_cycles_handles_2000_projects_under_one_second(self) -> None:
+        """Fails if find_cycles runs exponentially on large DAGs or hits recursion limits on 2,000 projects."""
+        import time
+
+        # 2,000-project diamond DAG (no cycles): exponential DFS explodes even at 61 nodes.
+        dag: dict[str, list[str]] = {}
+        for idx in range(2000):
+            targets = [f"P{idx + d:04d}.csproj" for d in (1, 2) if idx + d < 2000]
+            dag[f"P{idx:04d}.csproj"] = targets
+
+        t0 = time.perf_counter()
+        dag_cycles = inventar.find_cycles(dag)
+        elapsed_dag = time.perf_counter() - t0
+        self.assertEqual(dag_cycles, [])
+        self.assertLess(elapsed_dag, 1.0, f"2000-node DAG took {elapsed_dag:.3f}s")
+
+        # 2,000-project chain with two cycles and one self-loop.
+        cyclic = {f"P{idx:04d}.csproj": ([f"P{idx + 1:04d}.csproj"] if idx + 1 < 2000 else []) for idx in range(2000)}
+        cyclic["P0005.csproj"].append("P0002.csproj")  # 4-node cycle P0002..P0005
+        cyclic["P1999.csproj"].append("P1998.csproj")  # 2-node cycle P1998 <-> P1999
+        cyclic["P0500.csproj"].append("P0500.csproj")  # self-loop
+
+        t1 = time.perf_counter()
+        found = inventar.find_cycles(cyclic)
+        elapsed_cyc = time.perf_counter() - t1
+        self.assertLess(elapsed_cyc, 1.0, f"2000-node cyclic graph took {elapsed_cyc:.3f}s")
+        self.assertEqual(
+            found,
+            [
+                ["P0002.csproj", "P0003.csproj", "P0004.csproj", "P0005.csproj", "P0002.csproj"],
+                ["P0500.csproj", "P0500.csproj"],
+                ["P1998.csproj", "P1999.csproj", "P1998.csproj"],
+            ],
+        )
+
+    def test_project_reference_case_insensitive_and_mixed_slashes(self) -> None:
+        """Fails if wrong-case ProjectReferences with mixed slashes hide cycles or report false missing projects on Linux."""
+        with tempfile.TemporaryDirectory(prefix="tabularasa-case-") as tmp:
+            root = pathlib.Path(tmp)
+            (root / "A").mkdir()
+            (root / "B").mkdir()
+            (root / "A" / "A.csproj").write_text(
+                '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>'
+                '<ItemGroup><ProjectReference Include="..\\b/b.csproj" /></ItemGroup></Project>\n',
+                encoding="utf-8",
+            )
+            (root / "B" / "B.csproj").write_text(
+                '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>'
+                '<ItemGroup><ProjectReference Include="../a\\a.csproj" /></ItemGroup></Project>\n',
+                encoding="utf-8",
+            )
+
+            # Simulate case-sensitive Linux _is_file so macOS/Windows also catch missing-project bugs.
+            real_is_file = inventar._is_file
+
+            def strict_case_is_file(p: pathlib.Path) -> bool:
+                if not real_is_file(p):
+                    return False
+                cur = root.resolve()
+                try:
+                    parts = p.resolve().relative_to(cur).parts
+                except ValueError:
+                    return True
+                # Verify exact case of each component as written in p (relative to root).
+                try:
+                    raw_parts = pathlib.Path(os.path.normpath(str(p))).relative_to(cur).parts
+                except ValueError:
+                    return True
+                return raw_parts == parts
+
+            old_is_file = inventar._is_file
+            inventar._is_file = strict_case_is_file
+            try:
+                report = inventar.scan_inventory(root)
+            finally:
+                inventar._is_file = old_is_file
+
+            self.assertEqual(report.missing_project_refs, [])
+            by_path = {p.path: p for p in report.projects}
+            self.assertEqual(by_path["A/A.csproj"].project_references, ["B/B.csproj"])
+            self.assertEqual(by_path["B/B.csproj"].project_references, ["A/A.csproj"])
+            self.assertEqual(report.cycles, [["A/A.csproj", "B/B.csproj", "A/A.csproj"]])
+
+    def test_lexer_ternary_verbatim_in_interpolation_razor_and_assembly_attr(self) -> None:
+        """Fails if ternary colons or verbatim strings in $\"{...}\" swallow the line, Razor ends @code early, or [assembly:] hides [TestMethod]."""
+        # 1. Verbatim @"C:\dir\" and nested strings/ternary colons inside $"{...}" and ternary + chains
+        cs_src = (
+            'public class C {\n'
+            '    void M(bool flag, string id) {\n'
+            '        var a = $"{@"C:\\dir\\"}"; var t1 = DateTime.Now;\n'
+            '        var b = $"{(flag ? @"C:\\dir\\" : "x")}"; var t2 = DateTime.Now;\n'
+            '        var c = $"{(flag ? $"x {F(")")}" : DateTime.Now)}"; var t3 = DateTime.Now;\n'
+            '        var d = (flag ? "SELECT * FROM T1 WHERE id = " + id : "SELECT * FROM T2");\n'
+            '        var e = $"{(flag ? @")" : "ok")}";\n'
+            '    }\n'
+            '}\n'
+        )
+        toks = inventar.tokenize_csharp(cs_src)
+        sql_hits: list[inventar.SqlHit] = []
+        conn_hits: list[inventar.ConnectionStringHit] = []
+        smells: dict[str, list[inventar.SmellHit]] = {
+            "async_void": [], "empty_catch": [], "datetime_now": [], "thread_sleep": [], "blocking_task": [],
+        }
+        branches, _ = inventar.analyze_tokens(
+            toks, "C.cs", lang="cs", project_test_fws=[],
+            sql_hits=sql_hits, conn_hits=conn_hits, smells=smells,
+        )
+        # DateTime.Now on lines 3, 4, 5 (inside hole AND after string on line 5) -> 4 hits total
+        self.assertEqual([h.line for h in smells["datetime_now"]], [3, 4, 5, 5])
+        # All 4 ternaries (lines 4, 5, 6, 7) counted
+        self.assertEqual(branches, 4)
+        # Both T1 and T2 SQL queries found on line 6
+        self.assertEqual([h.tables for h in sql_hits], [["T1"], ["T2"]])
+
+        # 2. Razor @code block with char '}' and verbatim @"...}" and @"C:\dir\"
+        razor_src = (
+            '@code {\n'
+            "    char c = '}';\n"
+            '    string p = @"C:\\dir\\";\n'
+            '    string q = @"a "" } "" b";\n'
+            '    string r = @"x } y";\n'
+            '    void Run() { var t = DateTime.Now; }\n'
+            '}\n'
+        )
+        blocks = inventar.extract_razor_code_blocks(razor_src)
+        self.assertEqual(len(blocks), 1)
+        self.assertIn("DateTime.Now", blocks[0][1])
+
+        # 3. [assembly: ...] directly before [TestMethod] must not drop the test; [assembly: TestMethod] must not count
+        asm_src = (
+            '[assembly: System.Reflection.AssemblyMetadata("k", "v")]\n'
+            '[TestMethod]\n'
+            'public void TestAfterAssemblyAttr() { }\n'
+            '[assembly: TestMethod]\n'
+        )
+        asm_toks = inventar.tokenize_csharp(asm_src)
+        _, test_counts = inventar.analyze_tokens(
+            asm_toks, "T.cs", lang="cs", project_test_fws=["MSTest"],
+            sql_hits=[], conn_hits=[], smells={k: [] for k in smells},
+        )
+        self.assertEqual(test_counts, {"MSTest": 1})
+
+    def test_local_settings_json_connection_strings_detected_without_leaking_secrets(self) -> None:
+        """Fails if local.settings.json is skipped for connection strings or leaks any secret values."""
+        sentinels = {
+            "db": "SENTINEL" + "-LS-DB-8801",
+            "acct": "SENTINEL" + "-LS-ACCT-8802",
+            "sb": "SENTINEL" + "-LS-SB-8803",
+            "sas": "SENTINEL" + "-LS-SAS-8804",
+            "pwd": "SENTINEL" + "-LS-PWD-8805",
+            "apikey": "SENTINEL" + "-LS-APIKEY-8806",
+            "token": "SENTINEL" + "-LS-TOKEN-8807",
+        }
+        with tempfile.TemporaryDirectory(prefix="tabularasa-ls-") as tmp:
+            root = pathlib.Path(tmp)
+            (root / "local.settings.json").write_text(
+                json.dumps(
+                    {
+                        "IsEncrypted": False,
+                        "Values": {
+                            "AzureWebJobsStorage": f"DefaultEndpointsProtocol=https;AccountName=dev;AccountKey={sentinels['acct']};",
+                            "ServiceBusConn": f"Endpoint=sb://demo.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey={sentinels['sb']}",
+                            "BlobSas": f"BlobEndpoint=https://demo.blob.core.windows.net/;SharedAccessSignature=sv=2022&sig={sentinels['sas']}",
+                            "SqlConn": f"Server=sql.local;Database=app;User Id=u;Pwd={sentinels['pwd']};",
+                            "ApiKey": sentinels["apikey"],
+                            "Token": sentinels["token"],
+                        },
+                        "ConnectionStrings": {
+                            "MainDb": f"Server=sql.local;Database=main;Password={sentinels['db']};",
+                        },
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+
+            report = inventar.scan_inventory(root)
+            md = inventar.render_markdown(report)
+            js = inventar.render_json(report)
+
+            keys = sorted(h.key_name for h in report.connection_strings if h.file == "local.settings.json")
+            self.assertEqual(
+                keys,
+                ["AzureWebJobsStorage", "BlobSas", "ConnectionStrings:MainDb", "ServiceBusConn", "SqlConn"],
+            )
+            for label, secret in sentinels.items():
+                with self.subTest(secret=label):
+                    self.assertNotIn(secret, md)
+                    self.assertNotIn(secret, js)
+
+    def test_unreadable_and_corrupt_files_are_reported_by_name_and_scan_continues(self) -> None:
+        """Fails if binary/corrupt XML/JSON files or symlink loops crash, hang, or disappear silently from the report."""
+        with tempfile.TemporaryDirectory(prefix="tabularasa-corrupt-") as tmp:
+            root = pathlib.Path(tmp)
+            (root / "Good.csproj").write_text(
+                '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>\n',
+                encoding="utf-8",
+            )
+            (root / "Good.cs").write_text("public class G { void F() { var t = DateTime.Now; } }\n", encoding="utf-8")
+            (root / "Broken.csproj").write_text("<Project><unclosed>", encoding="utf-8")
+            (root / "nuget.config").write_text("<configuration><broken", encoding="utf-8")
+            (root / "App.config").write_text("<configuration><connectionStrings><add", encoding="utf-8")
+            (root / "local.settings.json").write_text('{"ConnectionStrings": {"Db": "unterminated', encoding="utf-8")
+            (root / "Binary.cs").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00IHDR")
+            (root / "appsettings.json").write_bytes(b"\x00\x01\x02\x03not-json")
+            os.symlink(root, root / "loop_dir")
+            os.symlink(root / "link_b", root / "link_a")
+            os.symlink(root / "link_a", root / "link_b")
+
+            report = inventar.scan_inventory(root)
+            md = inventar.render_markdown(report)
+            js = inventar.render_json(report)
+
+            # Valid file still scanned despite surrounding corruption
+            self.assertEqual([(h.file, h.line) for h in report.smells["datetime_now"]], [("Good.cs", 1)])
+            issue_files = {item.file for item in report.file_issues}
+            self.assertIn("Nicht lesbare oder fehlerhafte Dateien", md)
+            for bad_name in (
+                "Broken.csproj", "nuget.config", "App.config", "local.settings.json",
+                "Binary.cs", "appsettings.json", "loop_dir", "link_a", "link_b",
+            ):
+                with self.subTest(bad_file=bad_name):
+                    self.assertIn(bad_name, issue_files)
+                    self.assertIn(bad_name, md)
+                    self.assertIn(bad_name, js)
+
+    def test_msbuild_import_cannot_escape_target_root_and_deep_nesting_does_not_crash(self) -> None:
+        """Fails if <Import Project='...'> reads files outside root, deep nesting hits RecursionError, or broken XML quotes leak secrets."""
+        secret_xml = "SENTINEL" + "-MALFORMED-XML-7712"
+        with tempfile.TemporaryDirectory(prefix="tabularasa-escape-") as tmp:
+            outer = pathlib.Path(tmp)
+            (outer / "Outside.props").write_text(
+                "<Project><PropertyGroup><LeakedVer>9.9.9</LeakedVer></PropertyGroup></Project>\n",
+                encoding="utf-8",
+            )
+            root = outer / "repo"
+            root.mkdir()
+            (root / "App.csproj").write_text(
+                '<Project Sdk="Microsoft.NET.Sdk"><Import Project="../Outside.props" />'
+                '<PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>'
+                '<ItemGroup><PackageReference Include="PkgA" Version="$(LeakedVer)" /></ItemGroup></Project>\n',
+                encoding="utf-8",
+            )
+            (root / "Deep.cs").write_text('$"{' * 2000 + "DateTime.Now" + '}"' * 2000 + "\n", encoding="utf-8")
+            (root / "Unclosed.razor").write_text("@code {\n    var x = DateTime.Now;\n", encoding="utf-8")
+            (root / "App.config").write_text(
+                f'<configuration><custom connectionString="Server=x;Key="{secret_xml}";Pwd={secret_xml}" /></configuration>\n',
+                encoding="utf-8",
+            )
+
+            report = inventar.scan_inventory(root)
+            md = inventar.render_markdown(report)
+            js = inventar.render_json(report)
+
+            # Outside.props must NOT be expanded into $(LeakedVer)
+            pkg_vers = {p.name: p.version for p in report.packages}
+            self.assertEqual(pkg_vers["PkgA"], "$(LeakedVer)")
+            # Deeply nested interpolated string must not raise RecursionError and still finds DateTime.Now
+            self.assertEqual([(h.file, h.line) for h in report.smells["datetime_now"]], [("Deep.cs", 1)])
+            # Unclosed Razor @code block is reported by name
+            self.assertIn("Unclosed.razor", {i.file for i in report.file_issues})
+            # Malformed XML attribute quote must not leak secret into key_name
+            self.assertNotIn(secret_xml, md)
+            self.assertNotIn(secret_xml, js)
+
+
 if __name__ == "__main__":
     unittest.main()
