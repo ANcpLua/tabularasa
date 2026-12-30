@@ -249,7 +249,8 @@ public sealed class ParallelAsyncExtensionsTests
     }
 
     // Bug caught: a callback on the token that throws, so that the loop ends while a selector still runs, or so that
-    // the caller sees the error of the callback and not the reason why everything stopped.
+    // the caller sees the error of the callback and not the reason why everything stopped: DisposeAsync that throws
+    // would replace the exception of the caller's own loop.
     [TestMethod]
     [DataRow(true, DisplayName = "the source fails")]
     [DataRow(false, DisplayName = "the consumer stops early")]
@@ -290,10 +291,17 @@ public sealed class ParallelAsyncExtensionsTests
         await Task.WhenAny(stopping, Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.CancellationToken));
         var stoppedBeforeTheSelector = stopping.IsCompleted;
         release.SetResult();
-        var error = await Assert.ThrowsAsync<Exception>(() => stopping.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CancellationToken));
+        var stopped = stopping.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CancellationToken);
 
         Assert.IsFalse(stoppedBeforeTheSelector);
-        Assert.AreEqual(sourceFails ? "source boom" : "callback boom", (error as AggregateException)?.InnerException?.Message ?? error.Message);
+        if (sourceFails)
+        {
+            Assert.AreEqual("source boom", (await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => stopped)).Message);
+        }
+        else
+        {
+            await stopped;
+        }
     }
 
     private static async IAsyncEnumerable<int> RangeAsync(int count)

@@ -89,9 +89,9 @@ Migrationen und Beispieldaten aus und meldet lokal als `developer` an.
 
 `.forgejo/workflows/ci.yml` zielt auf das Label `windows` (in `%LOCALAPPDATA%\forgejo-runner\config.yaml` als
 `labels: ["windows:host"]`, `cache.enabled: false`). Der Workflow:
-- braucht **keine Internet-Aktionen** (reines `git`-Checkout über `FORGEJO_TOKEN`, kein `actions/checkout`, kein Node.js),
+- braucht **keine Internet-Aktionen** (reines `git`-Checkout über `forgejo.token` (im Skript `CI_TOKEN`), kein `actions/checkout`, kein Node.js),
 - funktioniert mit `pwsh` 7 wie auch Windows PowerShell 5.1 (bei 5.1 `PSExecutionPolicyPreference: RemoteSigned` in `runner.envs` setzen),
-- prüft Restore, Release-Build, unveränderte `openapi/tabularasa.json`, `.NET`-Tests (MSTest/MTP) und Python-Tests.
+- prüft Restore, Release-Build, unveränderte `openapi/tabularasa.json`, `.NET`-Tests (MSTest/MTP), Python-Tests und `python -m tools.blackbox`.
 
 Läuft der Runner ohne `nuget.org`, die lokale Paketquelle in `%APPDATA%\NuGet\NuGet.Config` des Runner-Kontos
 hinterlegen (nicht im Checkout-Ordner, da `git clean -ffdx` diesen bereinigt).
@@ -103,5 +103,8 @@ Ohne Runner mit dem Label `windows` bleibt der Lauf auf „wartend“ stehen. Da
 Auf macOS mit `pwsh` 7.7 und `.NET SDK 11.0.101` geprüft: `pakete.ps1` (Sammeln, `-Use`, Offline-Restore,
 `kiota`, Release-Build, 24 .NET-Tests mit leerem `NUGET_PACKAGES` und `DOTNET_CLI_HOME`), `bootstrap.ps1`-Logik
 und PowerShell-5.1-Syntaxregeln (`tests/test_bootstrap.py`) sowie das `git`-Checkout-Verfahren aus `ci.yml`.
-**Nicht auf echtem Windows geprüft** (erst am Windows-11-Laptop verifizieren): `winget`, Windows-Store-Python,
-`dotnet-install.ps1`, Ausführung unter Windows PowerShell 5.1 und ein echter Lauf auf `forgejo-runner` unter Windows.
+Auf Windows Server 2025 prüft `.github/workflows/windows-e2e.yml` bei jedem Push auf `main`, bei Pull Requests und auf
+Abruf: `bootstrap.ps1` unter Windows PowerShell 5.1 (unter `pwsh` 7 nur mit `-DryRun`), Release-Build, unveränderte
+`openapi/tabularasa.json`, .NET-Tests, Python-Tests (darin `dotnet new bereich`), `tools.blackbox` und `inventar.py`.
+**Noch nicht geprüft** (erst am Windows-11-Laptop verifizieren): `winget`, Windows-Store-Python,
+`dotnet-install.ps1`, `bootstrap.ps1` ohne Adminrechte, die Windows-Anmeldung und ein echter Lauf auf `forgejo-runner` unter Windows.

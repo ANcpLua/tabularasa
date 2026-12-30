@@ -14,6 +14,7 @@ SqlClient) — den Treiber wählt die Anwendung beim Start (siehe `src/Tabularas
 | `SqlMigrationRunner.cs` | Wendet `sql/migrations/*.sql` genau einmal an (SHA-256-Prüfung, Reihenfolge-Prüfung, Sperre bei Parallelstart, `GO`-Blöcke für SQL Server). |
 | `WorkItemRepository.cs` | Referenz-Implementierung eines Dapper-Repositories. |
 | `ReadOnlyDatabase.cs` | Lesezugriff auf eine Kopie eines Altbestands ohne Schreibmethoden. |
+| `ReadOnlySql.cs` | Prüft dafür das SQL: lehnt alles ab, was mehr ist als ein einzelnes `SELECT` oder `WITH ... SELECT`. |
 
 ---
 
@@ -124,12 +125,14 @@ var rows = await legacy.QueryAsync<LegacyRow>(
   - **SQLite:** `Mode=ReadOnly` im Connection-String und Dateisystemrechte „nur lesen“ auf der Kopie.
 - **Was `ReadOnlyDatabase` im Code erschwert (Sicherheitsnetz, kein Ersatz für Rechte):**
   - Trennt Lese- und Schreibpfad schon zur Compile-Zeit (kein `IDbConnectionFactory`, kein `ExecuteAsync`).
-  - Verlangt im Connection-String eine schreibgeschützte Verbindung, wo die Datenbank das kennt:
+  - Setzt im Connection-String selbst eine schreibgeschützte Verbindung, wo die Datenbank das kennt:
     `Mode=ReadOnly` (SQLite) bzw. `Options=-c default_transaction_read_only=on` (PostgreSQL).
-  - Prüft SQL vor dem Absenden: nur ein einzelnes `SELECT`- oder `WITH`-Statement ohne Schreib-, DDL- oder
-    Sitzungs-Schlüsselwörter (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `EXEC`, `PRAGMA`, `SET`, `INTO` usw.).
-    Für SQL Server gilt eine längere Liste, denn dort braucht ein zweiter Befehl kein Semikolon
-    (`SELECT 1 SHUTDOWN` sind zwei). Welche Befehle geprüft sind, steht in `SqlServerSqlTests`.
+  - Prüft SQL vor dem Absenden: nur ein einzelnes `SELECT`- oder `WITH`-Statement, in dem weder `INSERT`,
+    `UPDATE`, `DELETE`, `MERGE` noch `INTO` steht. Auf SQL Server braucht ein zweiter Befehl kein Semikolon
+    (`SELECT 1 SHUTDOWN` sind zwei), deshalb sind dort auch die Wörter gesperrt, mit denen ein anderer Befehl beginnt
+    (`EXEC`, `DROP`, `SET`, `USE` usw., Liste in `ReadOnlySql.SqlServerCommands`), und `NEXT VALUE FOR`. Hinweise wie
+    `MERGE JOIN` und `OPTION (USE HINT (...))` sind erlaubt. Eine Spalte mit so einem Namen schreibst du als `[use]` oder `t.use`.
+    `SqlServerSqlTests` baut dazu Tausende Abfragen, und Microsofts T-SQL-Parser entscheidet, welche zwei Befehle sind.
     Eine datenbankspezifische Funktion mit Nebeneffekt innerhalb eines `SELECT` kann ein Client-Check nicht
     vollständig ausschließen — genau deshalb bleiben die Datenbankrechte Pflicht.
 
@@ -151,7 +154,7 @@ var rows = await legacy.QueryAsync<LegacyRow>(
 5. **Parallelstart ist abgesichert:** Starten zwei Instanzen gleichzeitig, wendet genau eine die ausstehenden
    Migrationen an; die andere wartet und sieht danach alle als erledigt:
    - SQLite: `PRAGMA busy_timeout = 30000` + `BEGIN IMMEDIATE` + `SAVEPOINT` pro Datei.
-   - PostgreSQL: `pg_advisory_lock(hashtextextended('tabularasa_schema_migrations:' || current_schema(), 0))`.
+   - PostgreSQL: `pg_advisory_lock(hashtextextended('tabularasa_schema_migrations:' || COALESCE(current_schema(), ''), 0))`.
    - SQL Server: `sp_getapplock` / `sp_releaseapplock` (`@LockOwner = N'Session'`).
 6. **Testdaten unter `sql/seed/`** bleiben rein synthetisch und idempotent (`INSERT ... SELECT ... WHERE NOT EXISTS`).
 
@@ -166,13 +169,15 @@ In `appsettings.json`, User Secrets oder Umgebungsvariablen nur zwei Werte umste
 
 - **SQLite (Standard für Entwicklung ohne Container):**
   - `Database:Dialect` = `Sqlite`
-  - `Database:ConnectionString` = `Data Source=tabularasa.sqlite`
+  - `Database:ConnectionString` = `Data Source=tabularasa.local.db`
 - **PostgreSQL:**
   - Container starten: `Copy-Item docker\.env.example docker\.env` und `podman compose --env-file docker\.env -f docker\compose.postgres.yml up -d`
   - `Database:Dialect` = `PostgreSql`
   - `Database:ConnectionString` = `Host=localhost;Port=5432;Database=tabularasa;Username=tabularasa;Password=LocalDev_Passw0rd!`
 - **SQL Server:**
-  - Container starten: `podman compose --env-file docker\.env -f docker\compose.mssql.yml up -d`
+  - Container starten: `Copy-Item docker\.env.example docker\.env` und `podman compose --env-file docker\.env -f docker\compose.mssql.yml up -d`
+  - Einmal die Datenbank anlegen, denn anders als bei PostgreSQL legt der Container sie nicht an:
+    `podman exec tabularasa-mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'LocalDev_Passw0rd!' -C -Q 'CREATE DATABASE tabularasa'`
   - `Database:Dialect` = `SqlServer`
   - `Database:ConnectionString` = `Server=localhost,1433;Database=tabularasa;User Id=sa;Password=LocalDev_Passw0rd!;TrustServerCertificate=True`
 
@@ -216,5 +221,5 @@ SQL Server 2022) — auch auf Rechnern ohne SQL-Server-Container.
 | **Fehler innerhalb einer Transaktion** | Transaktion bleibt nutzbar | **Achtung:** Jeder SQL-Fehler (auch ein abgefangenes `23505` in `TryAddAsync`) setzt die laufende Transaktion in den Zustand *aborted* (`25P02`) bis `ROLLBACK` (oder `SAVEPOINT`) | Transaktion bleibt meist offen (außer bei `XACT_ABORT ON` / schweren Fehlern) |
 | **Skript-Trenner `GO`** | Kein T-SQL, nicht trennen | Kein T-SQL, nicht trennen | Trennt Batches; `SqlMigrationRunner` splittet eigenständige `GO`-Zeilen |
 | **Migrationssperre** | `PRAGMA busy_timeout` + `BEGIN IMMEDIATE` + `SAVEPOINT` | `pg_advisory_lock` pro Schema | `sp_getapplock` (`@LockOwner = N'Session'`) |
-| **Sitzungs-Schreibschutz** | `PRAGMA query_only = ON;` | `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY;` | Kein Sitzungsschalter — Rechte des DB-Users sind allein maßgeblich |
+| **Schreibschutz der Verbindung** | `Mode=ReadOnly` | `Options=-c default_transaction_read_only=on` | Kein solcher Schalter — Rechte des DB-Users sind allein maßgeblich |
 | **Integer-/Datumstypen** | Alles dynamisch (`COUNT(*)` -> `long`) | `COUNT(*)` -> `bigint`/`long`; Datum/Guid hier portabel als `VARCHAR` | `COUNT(*)` -> `int`; Datum/Guid hier portabel als `VARCHAR` (bei Festlegung auf SQL Server ggf. später `UNIQUEIDENTIFIER`/`DATETIMEOFFSET`) |

@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "inventar.py"
@@ -290,6 +291,16 @@ class InventarSafetyAndEncodingTests(unittest.TestCase):
                 with self.subTest(secret=label):
                     self.assertNotIn(secret, md_res.stdout)
                     self.assertNotIn(secret, json_res.stdout)
+
+    def test_a_file_name_that_is_no_valid_unicode_does_not_empty_the_report(self) -> None:
+        """Fails if --out crashes on such a name after open() has already emptied the report of last time."""
+        with tempfile.TemporaryDirectory() as tmp:
+            old_code, out = pathlib.Path(tmp, "alt"), pathlib.Path(tmp, "report.md")
+            old_code.mkdir()
+            out.write_text("last time", encoding="utf-8")
+            with unittest.mock.patch.object(inventar, "render_markdown", return_value="H\udce4ndler.csproj\n"):
+                self.assertEqual(inventar.main([str(old_code), "--out", str(out)]), 0)
+            self.assertEqual(out.read_text(encoding="utf-8"), "H?ndler.csproj\n")
 
     def test_windows_encodings_crlf_bom_and_long_path_helper(self) -> None:
         """Fails if cp1252, UTF-16 LE/BE, UTF-8 BOM, CRLF line numbers, or Windows \\\\?\\ long-path prefixing break."""

@@ -86,14 +86,20 @@ public static class ParallelAsyncExtensions
 
                 if (Interlocked.CompareExchange(ref failure, ex, null) is null)
                 {
-                    try
-                    {
-                        await cts.CancelAsync().ConfigureAwait(false);
-                    }
-                    catch (AggregateException)
-                    {
-                        // From callbacks on the token. The caller gets the first failure, the reason for the cancellation.
-                    }
+                    await StopAsync().ConfigureAwait(false);
+                }
+            }
+
+            async Task StopAsync()
+            {
+                try
+                {
+                    await cts.CancelAsync().ConfigureAwait(false);
+                }
+                catch (AggregateException)
+                {
+                    // From callbacks on the token. They must not replace the reason for stopping, which the caller
+                    // gets: the failure of the source or a selector, or whatever ended the caller's own loop.
                 }
             }
 
@@ -159,20 +165,13 @@ public static class ParallelAsyncExtensions
             }
             finally
             {
+                await StopAsync().ConfigureAwait(false);
                 try
                 {
-                    await cts.CancelAsync().ConfigureAwait(false);
+                    await completion.ConfigureAwait(false);
                 }
-                finally
+                catch (OperationCanceledException)
                 {
-                    // A callback on the token can throw. The workers are waited for all the same.
-                    try
-                    {
-                        await completion.ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                    }
                 }
             }
 

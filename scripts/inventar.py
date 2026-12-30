@@ -2492,7 +2492,7 @@ def main(argv: list[str] | None = None) -> int:
     output = render_json(report) if args.json else render_markdown(report)
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        with open(_fs_path(args.out), "w", encoding="utf-8", newline="\n") as handle:
+        with open(_fs_path(args.out), "w", encoding="utf-8", errors="replace", newline="\n") as handle:
             handle.write(output)
     else:
         sys.stdout.write(output)

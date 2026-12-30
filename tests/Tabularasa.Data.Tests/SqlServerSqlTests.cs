@@ -88,6 +88,7 @@ public sealed class SqlServerSqlTests
     [DataRow("SELECT 1 AS a EXEC p")]
     [DataRow("SELECT 1 AS a EXECUTE p")]
     [DataRow("SELECT 1 AS a SET ROWCOUNT 1")]
+    [DataRow("SELECT 1DELETE..t")]
     [DataRow("SELECT 1. DELETE FROM t")]
     [DataRow("SELECT 1.DELETE FROM t")]
     [DataRow("SELECT .5DELETE FROM t")]
@@ -116,7 +117,71 @@ public sealed class SqlServerSqlTests
         var statements = ParseTSql(sql, sql).Batches.SelectMany(static batch => batch.Statements);
         Assert.IsGreaterThan(1, statements.Count(), "SQL Server reads one statement here, so this row proves nothing");
 
-        Assert.ThrowsExactly<InvalidOperationException>(() => ReadOnlyDatabase.EnsureReadOnlySql(sql, SqlDialect.SqlServer));
+        Assert.ThrowsExactly<InvalidOperationException>(() => ReadOnlySql.Ensure(sql, SqlDialect.SqlServer));
+    }
+
+    // Bug caught: the spelling nobody thought of. A row above is one idea, this puts everything behind everything, and
+    // SELECT 1DELETE..t would have shown up here. Microsoft's parser says what SQL Server runs.
+    [TestMethod]
+    public void ReadOnlyGuard_RefusesEverySecondStatementThatCanBeGenerated()
+    {
+        string[] heads =
+        [
+            "1", "1.", ".5", "1e5", "1e", "1.5e-3", "0x1F", "0x", "$1", "@a", "@", "'x'", "\"a\"", "[a]", "t.a", "t.[a]", "*", "a#",
+            "1 AS a", "1 AS a x:", "(1)", "1 FROM t", "1 FROM t WHERE a = 1.", "1 FROM t OPTION (USE HINT ('x'))", "1 FROM a INNER MERGE JOIN b ON 1 = 1",
+        ];
+        string[] gaps = ["", " ", "\n", "/**/", "--x\n", "\u00A0", "\u200B", "\0", ";"];
+        string[] commands =
+        [
+            "DELETE..t", "DELETE t", "INSERT t VALUES (1)", "UPDATE..t SET a = 1", "UPDATE STATISTICS t", "MERGE t USING s ON t.a = s.a WHEN MATCHED THEN DELETE;",
+            "TRUNCATE TABLE t", "DROP TABLE t", "CREATE TABLE u (a INT)", "ALTER TABLE t ADD b INT", "EXEC..p", "EXECUTE p", "SET ROWCOUNT 1", "SELECT 1 INTO t",
+            "GRANT SELECT ON t TO u", "REVOKE SELECT ON t FROM u", "DENY SELECT ON t TO u", "BACKUP LOG d TO DISK = 'x'", "RESTORE DATABASE d", "USE hint", "USE d",
+            "SHUTDOWN", "KILL 5", "DBCC CHECKDB", "RECONFIGURE", "DISABLE TRIGGER x ON t", "ENABLE TRIGGER ALL ON DATABASE", "BEGIN TRAN", "COMMIT", "ROLLBACK", "SAVE TRAN x",
+            "WRITETEXT t.c @p 'x'", "UPDATETEXT t.c @p 0 0 'x'", "READTEXT t.c @p 0 0", "BULK INSERT t FROM 'x'", "INSERT BULK t (a INT)", "WAITFOR DELAY '0:0:1'", "WAITFOR (RECEIVE * FROM q)",
+            "REVERT", "SETUSER 'x'", "CHECKPOINT", "PRINT 'x'", "DECLARE @z INT", "IF 1 = 1 SELECT 1", "WHILE 1 = 1 SELECT 1", "RETURN", "RAISERROR('x', 1, 1)", "GOTO x", "LINENO 5",
+            "OPEN c", "CLOSE c", "DEALLOCATE c", "ADD SIGNATURE TO p BY CERTIFICATE c", "ADD SENSITIVITY CLASSIFICATION TO t.c WITH (LABEL = 'x')", "OPEN MASTER KEY DECRYPTION BY PASSWORD = 'x'",
+            "SEND ON CONVERSATION @h", "RECEIVE * FROM q", "END CONVERSATION @h", "MOVE CONVERSATION @h TO @g", "GET CONVERSATION GROUP @g FROM q",
+        ];
+
+        var tried = 0;
+        var passed = new List<string>();
+        foreach (var sql in heads.SelectMany(_ => gaps, static (head, gap) => $"SELECT {head}{gap}")
+                     .SelectMany(_ => commands, static (start, command) => start + command))
+        {
+            using var reader = new StringReader(sql);
+            if (s_parser.Parse(reader, out var errors) is not TSqlScript script || errors.Count > 0
+                || script.Batches.Sum(static batch => batch.Statements.Count) < 2)
+            {
+                continue;
+            }
+
+            tried++;
+            try
+            {
+                ReadOnlySql.Ensure(sql, SqlDialect.SqlServer);
+                passed.Add(sql);
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        Assert.IsGreaterThan(5000, tried, "too few of them are valid T-SQL, so this proves little");
+        Assert.IsEmpty(passed, string.Join(Environment.NewLine, passed.Take(20)));
+    }
+
+    // Bug caught: a word on the list that is no reserved word, so that a query on a column of that name is refused.
+    [TestMethod]
+    public void ReadOnlyGuard_ForbidsOnlyWordsThatNoColumnCanHaveAsItsName()
+    {
+        var possibleColumns = ReadOnlySql.SqlServerCommands.Where(static word =>
+        {
+            using var reader = new StringReader($"SELECT {word} FROM t");
+            s_parser.Parse(reader, out var errors);
+            return errors.Count == 0;
+        });
+
+        Assert.AreSequenceEqual(["RECEIVE", "CONVERSATION"], possibleColumns, SequenceOrder.InAnyOrder);
     }
 
     // Bug caught: one of the three ways to read that sends its SQL without asking the guard.
@@ -139,7 +204,7 @@ public sealed class SqlServerSqlTests
         const string sql = "SELECT NEXT VALUE FOR dbo.order_numbers";
         ParseTSql(sql, sql);
 
-        Assert.ThrowsExactly<InvalidOperationException>(() => ReadOnlyDatabase.EnsureReadOnlySql(sql, SqlDialect.SqlServer));
+        Assert.ThrowsExactly<InvalidOperationException>(() => ReadOnlySql.Ensure(sql, SqlDialect.SqlServer));
     }
 
     // Bug caught: a guard so strict that a harmless query on an old database needs a workaround.
@@ -147,13 +212,17 @@ public sealed class SqlServerSqlTests
     [DataRow("SELECT t.\"set\", [delete], 'drop' FROM t WHERE code = @update -- delete")]
     [DataRow("SELECT 'it''s; delete', [a]]; delete], \"a\"\"; delete\", 7 / 2, 7 - 2 FROM t")]
     [DataRow("SELECT 1.5 AS price, .5 AS half, 0xBEEF AS raw, 1e5 AS big FROM t1 WHERE a2.b3 > 10.")]
+    [DataRow("SELECT code FROM t OPTION (USE HINT ('FORCE_LEGACY_CARDINALITY_ESTIMATION'))")]
+    [DataRow("SELECT code FROM t OPTION (RECOMPILE, USE PLAN N'<x/>')")]
+    [DataRow("SELECT a.id FROM a INNER MERGE JOIN b ON a.id = b.id OPTION (MERGE JOIN, MERGE UNION)")]
+    [DataRow("SELECT copy, call, pragma, [open] FROM OPENROWSET(BULK 'x', SINGLE_CLOB) AS t")]
     [DataRow("SELECT value FROM t ORDER BY id OFFSET @Offset ROWS FETCH NEXT @Size ROWS ONLY")]
     [DataRow("SELECT REPLACE(code, 'a', 'b') AS updated, created_at, set_id FROM t /* insert /* into */ delete */;")]
     public void ReadOnlyGuard_LetsHarmlessQueriesPass(string sql)
     {
         ParseTSql(sql, sql);
 
-        ReadOnlyDatabase.EnsureReadOnlySql(sql, SqlDialect.SqlServer);
+        ReadOnlySql.Ensure(sql, SqlDialect.SqlServer);
     }
 
     // Bug caught: the search_path of the old database is lost, and the query reads other tables or none.
@@ -168,12 +237,25 @@ public sealed class SqlServerSqlTests
             new NpgsqlConnectionStringBuilder(connectionString).Options);
     }
 
-    // Bug caught: :update refused as a command where it is the name of a parameter.
+    // Bug caught: the guard reads quotes, comments and names as SQL Server does, and refuses what is fine elsewhere.
     [TestMethod]
-    [DataRow(SqlDialect.Sqlite)]
-    [DataRow(SqlDialect.PostgreSql)]
-    public void ReadOnlyGuard_KnowsParametersWithAColon(SqlDialect dialect) =>
-        ReadOnlyDatabase.EnsureReadOnlySql("SELECT code FROM work_items WHERE code = :update", dialect);
+    [DataRow(SqlDialect.Sqlite, "SELECT code FROM work_items WHERE code = :update")]
+    [DataRow(SqlDialect.PostgreSql, "SELECT code FROM work_items WHERE code = :update")]
+    [DataRow(SqlDialect.PostgreSql, "SELECT a[b[1]], open, close FROM t")]
+    [DataRow(SqlDialect.PostgreSql, @"SELECT E'it\'s; delete' FROM t")]
+    [DataRow(SqlDialect.Sqlite, "SELECT 1 /* a /* b */")]
+    public void ReadOnlyGuard_KnowsHowTheOtherDatabasesRead(SqlDialect dialect, string sql) => ReadOnlySql.Ensure(sql, dialect);
+
+    // Bug caught: the guard sees a quote or comment where the database sees none, and skips the command inside.
+    [TestMethod]
+    [DataRow(SqlDialect.PostgreSql, "SELECT a[b[1]]; DELETE FROM t")]
+    [DataRow(SqlDialect.PostgreSql, @"SELECT E'a\''; DELETE FROM t --'")]
+    [DataRow(SqlDialect.PostgreSql, "WITH gone AS (DELETE FROM t RETURNING id) SELECT id FROM gone")]
+    [DataRow(SqlDialect.Sqlite, "SELECT 1 /* a /* b */; DELETE FROM t /* */ */")]
+    [DataRow(SqlDialect.Sqlite, "SELECT 'a; DELETE FROM t")]
+    [DataRow(SqlDialect.SqlServer, "SELECT 1 /* a /* b */ DELETE FROM t")]
+    public void ReadOnlyGuard_IsNotFooledByQuotesAndComments(SqlDialect dialect, string sql) =>
+        Assert.ThrowsExactly<InvalidOperationException>(() => ReadOnlySql.Ensure(sql, dialect));
 
     // Bug caught: splitting on GO inside strings, line comments, nested block comments, identifiers, or words like GOTO.
     [TestMethod]

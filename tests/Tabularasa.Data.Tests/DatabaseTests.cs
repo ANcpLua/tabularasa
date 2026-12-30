@@ -287,7 +287,7 @@ public abstract class DatabaseTests : DatabaseTestBase
             "SELECT COUNT(*) FROM work_items", cancellationToken: TestContext.CancellationToken));
     }
 
-    // Bug caught: omitting session-level read-only enforcement (SQLite PRAGMA query_only / PostgreSQL READ ONLY) or poisoning the connection pool.
+    // Bug caught: a connection string without the read-only setting (SQLite Mode=ReadOnly / PostgreSQL default_transaction_read_only) or poisoning the connection pool.
     [TestMethod]
     public async Task ReadOnlyDatabase_EnforcesSessionReadOnlyInDatabaseWithoutPoisoningPool()
     {
