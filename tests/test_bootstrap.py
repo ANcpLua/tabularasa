@@ -333,6 +333,59 @@ class WindowsScriptsTests(unittest.TestCase):
                 self.assertIn(f"install --id {pkg_id}", attempted)
             self.assertIn("dotnet-install.ps1", res_blocked.stdout)
 
+    def test_bootstrap_pins_winget_source_and_treats_already_installed_codes_as_ok(self) -> None:
+        """Fails if bootstrap.ps1 queries msstore (missing --source winget) or treats winget's already-installed / no-applicable-upgrade exit codes as failures."""
+        with tempfile.TemporaryDirectory(prefix="tabularasa-boot-winget-src-") as tmp:
+            root = pathlib.Path(tmp)
+            scripts_dir = root / "scripts"
+            scripts_dir.mkdir()
+            copied_bootstrap = scripts_dir / "bootstrap.ps1"
+            shutil.copy2(BOOTSTRAP_SCRIPT, copied_bootstrap)
+
+            # Check every winget invocation uses --source winget and never disables TLS/hash verification.
+            text = copied_bootstrap.read_text(encoding="ascii")
+            self.assertNotIn("--ignore-security-hash", text)
+            self.assertNotIn("--source msstore", text)
+            self.assertNotIn("'msstore'", text)
+
+            # Run bootstrap.ps1 with an in-process PowerShell winget function returning real Windows HRESULTs:
+            # -1978335189 (0x8A15002B UPDATE_NOT_APPLICABLE) and -1978335135 (0x8A150061 PACKAGE_ALREADY_INSTALLED).
+            for code in (-1978335189, -1978335135):
+                with self.subTest(exit_code=code):
+                    log_path = root / f"winget-{code}.log"
+                    wrapper = root / f"run-{code}.ps1"
+                    wrapper.write_text(
+                        f"$logPath = '{log_path.as_posix()}'\n"
+                        "function global:winget {\n"
+                        "    Add-Content -Path $logPath -Value ($args -join ' ')\n"
+                        "    if ($args.Count -gt 0 -and $args[0] -eq 'list') { $global:LASTEXITCODE = 1; return }\n"
+                        f"    $global:LASTEXITCODE = {code}\n"
+                        "}\n"
+                        f"& '{copied_bootstrap.as_posix()}' -SkipRefTrace\n",
+                        encoding="ascii",
+                    )
+                    bin_dir = root / f"bin-{code}"
+                    bin_dir.mkdir()
+                    write_fake_command(bin_dir, "python", 'printf "Python 3.13.1\\n"; exit 0', "echo Python 3.13.1 & exit /b 0")
+                    write_fake_command(
+                        bin_dir,
+                        "dotnet",
+                        'printf "10.0.100 [C:\\\\Program Files\\\\dotnet\\\\sdk]\\n"; exit 0',
+                        "echo 10.0.100 [C:\\Program Files\\dotnet\\sdk] & exit /b 0",
+                    )
+                    res = self._run_ps_file(
+                        wrapper,
+                        env_overrides={"PATH": str(bin_dir)},
+                        cwd=root,
+                    )
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    calls = [line for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+                    self.assertGreaterEqual(len(calls), 2, f"Expected winget list + install calls, got: {calls}")
+                    for line in calls:
+                        self.assertIn("--source winget", line, f"winget call missing --source winget: {line}")
+                    self.assertNotIn("Missing tools", res.stdout)
+                    self.assertNotIn("winget install failed", res.stdout)
+
     def test_bootstrap_protect_template_origin_locks_public_github_remote(self) -> None:
         """Fails if Protect-TemplateOrigin stops renaming a public ANcpLua/tabularasa origin to push-blocked vorlage or mutates remotes during -DryRun."""
         git_exe = shutil.which("git")

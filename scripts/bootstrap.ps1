@@ -194,7 +194,8 @@ function Ensure-WingetPackage {
     $prevEap = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
-        $installed = (& winget list --id $Id --exact --accept-source-agreements 2>$null) -join "`n"
+        # Pin --source winget so corporate TLS proxies blocking msstore (0x8a15005e) do not fail the lookup.
+        $installed = (& winget list --id $Id --exact --source winget --accept-source-agreements 2>$null) -join "`n"
         if ($LASTEXITCODE -eq 0 -and ($installed -match [regex]::Escape($Id))) {
             Write-Host "[ok] $DisplayName already installed ($Id)" -ForegroundColor Green
             return
@@ -211,7 +212,7 @@ function Ensure-WingetPackage {
     }
 
     $wingetArgs = @(
-        'install', '--id', $Id, '--exact', '--silent',
+        'install', '--id', $Id, '--exact', '--source', 'winget', '--silent',
         '--accept-package-agreements', '--accept-source-agreements'
     )
     if ($SupportsUserScope -and ($env:OS -eq 'Windows_NT') -and (-not (Test-IsAdmin))) {
@@ -229,6 +230,13 @@ function Ensure-WingetPackage {
         $exitCode = 1
     } finally {
         $ErrorActionPreference = $prevEap
+    }
+
+    # 0x8A15002B (-1978335189): UPDATE_NOT_APPLICABLE ("already installed, no applicable upgrade")
+    # 0x8A150061 (-1978335135): PACKAGE_ALREADY_INSTALLED
+    if (@(-1978335189, -1978335135) -contains $exitCode) {
+        Write-Host "[ok] $DisplayName already installed ($Id)" -ForegroundColor Green
+        return
     }
 
     if ($exitCode -ne 0) {
@@ -350,7 +358,7 @@ $packages = @(
         Cmd       = 'pwsh'
         Check     = $null
         UserScope = $true
-        Hint      = 'Run winget install --id Microsoft.PowerShell --scope user, or extract the win-x64 portable ZIP from https://github.com/PowerShell/PowerShell/releases into %LOCALAPPDATA%\Programs\PowerShell and add it to User PATH.'
+        Hint      = 'Run winget install --id Microsoft.PowerShell --exact --source winget --scope user, or extract the win-x64 portable ZIP from https://github.com/PowerShell/PowerShell/releases into %LOCALAPPDATA%\Programs\PowerShell and add it to User PATH.'
     }
     @{
         Id        = 'Python.Python.3.13'

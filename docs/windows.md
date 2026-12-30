@@ -33,6 +33,7 @@ Was `bootstrap.ps1` tut:
 - Prüft `dotnet --list-sdks` auf **.NET 10 SDK oder neuer** (überspringt nicht mehr fälschlich, wenn bereits
   ein älteres `.NET 8` auf dem Laptop liegt).
 - Verlangt standardmäßig weder Docker noch Podman (`-ContainerRuntime podman|docker` nur bei Bedarf).
+- Pinnt bei `winget` immer `--source winget` (umgeht `msstore`-Zertifikatsfehler `0x8a15005e` hinter Firmen-Proxys, ohne Zertifikatsprüfungen abzuschalten) und wertet „bereits installiert / kein anwendbares Upgrade“ (`0x8A15002B`, `0x8A150061`) als Erfolg.
 - **Bricht nicht ab**, wenn `winget` fehlt, per Richtlinie gesperrt ist oder Adminrechte fehlen: Es prüft alle
   Werkzeuge zu Ende und nennt für jedes fehlende Werkzeug den Weg ohne Adminrechte.
 
@@ -43,7 +44,7 @@ Was `bootstrap.ps1` tut:
 | **.NET 10 SDK** | `Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile "$env:TEMP\dotnet-install.ps1"`<br>`& "$env:TEMP\dotnet-install.ps1" -Channel 10.0 -InstallDir "$env:LOCALAPPDATA\Microsoft\dotnet"` |
 | **Git** | PortableGit (64-Bit) von `git-scm.com/downloads/win` nach `%LOCALAPPDATA%\Programs\Git` entpacken und `%LOCALAPPDATA%\Programs\Git\cmd` in den Benutzer-`PATH` aufnehmen. |
 | **Python 3** | Im Terminal `python` aufrufen (öffnet den Microsoft Store; installiert Python 3 ohne Adminrechte) oder Per-User-Installer von `python.org/downloads/windows/`. |
-| **PowerShell 7** *(empfohlen)* | `winget install --id Microsoft.PowerShell --scope user` oder portables `win-x64`-ZIP von GitHub Releases nach `%LOCALAPPDATA%\Programs\PowerShell`. Alle Skripte laufen auch in Windows PowerShell 5.1. |
+| **PowerShell 7** *(empfohlen)* | `winget install --id Microsoft.PowerShell --exact --source winget --scope user` oder portables `win-x64`-ZIP von GitHub Releases nach `%LOCALAPPDATA%\Programs\PowerShell`. Alle Skripte laufen auch in Windows PowerShell 5.1. |
 
 **Wichtig bei vorhandenem .NET 8:** Unter Windows steht der System-`PATH` (`C:\Program Files\dotnet`) immer vor
 dem Benutzer-`PATH`. Liegt dort bereits `.NET 8`, findet `dotnet` das neue `.NET 10` im Benutzerordner erst,
@@ -106,5 +107,9 @@ und PowerShell-5.1-Syntaxregeln (`tests/test_bootstrap.py`) sowie das `git`-Chec
 Auf Windows Server 2025 prüft `.github/workflows/windows-e2e.yml` bei jedem Push auf `main`, bei Pull Requests und auf
 Abruf: `bootstrap.ps1` unter Windows PowerShell 5.1 (unter `pwsh` 7 nur mit `-DryRun`), Release-Build, unveränderte
 `openapi/tabularasa.json`, .NET-Tests, Python-Tests (darin `dotnet new bereich`), `tools.blackbox` und `inventar.py`.
-**Noch nicht geprüft** (erst am Windows-11-Laptop verifizieren): `winget`, Windows-Store-Python,
-`dotnet-install.ps1`, `bootstrap.ps1` ohne Adminrechte, die Windows-Anmeldung und ein echter Lauf auf `forgejo-runner` unter Windows.
+Auf einem echten Windows-11-Firmenlaptop geprüft (2026-12-30): `winget` ohne `--source winget` scheitert an
+`msstore` (`0x8a15005e`); mit `--source winget` funktioniert `Git.Git` (meldet bei aktuellem Stand „already
+installed / no applicable upgrade“).
+**Noch nicht geprüft** (erst am Windows-11-Laptop verifizieren): Windows-Store-Python,
+`dotnet-install.ps1`, `bootstrap.ps1` ohne Adminrechte als Ganzes, die Windows-Anmeldung und ein echter Lauf
+auf `forgejo-runner` unter Windows.
