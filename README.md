@@ -55,8 +55,15 @@ Tabularasa.Testing       Vergleich mit festgehaltenen Ergebnissen, für alten Co
 - **Agenten** lesen [GEMINI.md](GEMINI.md) oder [CLAUDE.md](CLAUDE.md), der Reviewer in der CI [REVIEW.md](REVIEW.md).
 - **Versionen:** `python scripts/release.py --status` sagt, ob eine fällig ist ([docs/git-instructions.md](docs/git-instructions.md)).
 
-## Was noch niemand geprüft hat
+## Was geprüft ist, und was nicht
 
-Gebaut und getestet ist das auf macOS mit SDK 11 gegen .NET 10, mit SQLite und PostgreSQL 17. **Nicht geprüft:** ein echtes Windows, SQL Server (das SQL ist mit
-Microsofts Parser geprüft, ausgeführt ist es dort nicht), eine Windows-Anmeldung in einer Domäne. `TABULARASA_TEST_SQLSERVER` auf eine leere Testdatenbank setzen und
-`dotnet test` starten, dann laufen dieselben Tests auch dort.
+Am 2026-12-30 gelaufen: alle Tests mit SDK 11.0.101 auf macOS und mit SDK 10.0.405 auf Linux; die Datenschicht gegen SQLite, PostgreSQL 17 und SQL Server 2022;
+die ganze API auf SQL Server, geprüft von `tools/blackbox`.
+
+**Nicht geprüft:** ein echtes Windows, eine Windows-Anmeldung in einer Domäne, ein Runner. Die eigene Datenbank prüfst du so (sie legt je Test eine Testdatenbank an und
+löscht sie wieder, das Konto braucht das Recht dazu):
+
+```powershell
+$env:TABULARASA_TEST_SQLSERVER = "Server=...;Integrated Security=true;TrustServerCertificate=true"
+dotnet test --project tests/Tabularasa.Data.Tests/Tabularasa.Data.Tests.csproj
+```
