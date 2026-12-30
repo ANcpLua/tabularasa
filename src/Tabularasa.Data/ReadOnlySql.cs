@@ -97,7 +97,7 @@ internal static class ReadOnlySql
         {
             var start = i;
             var c = sql[i];
-            if (char.IsWhiteSpace(c))
+            if (IsSpace(c, dialect))
             {
                 i++;
                 glued = false;
@@ -133,9 +133,11 @@ internal static class ReadOnlySql
                 i = EndOfQuote(sql, i, c == '[' ? ']' : c, escapes);
                 kind = Kind.Quoted;
             }
-            else if (char.IsLetter(c) || c == '_')
+            else if (dialect == SqlDialect.PostgreSql ? IsPostgreSqlNameStart(c) : char.IsLetter(c) || c == '_')
             {
-                i = EndOf(sql, i, static c => char.IsLetterOrDigit(c) || c == '_');
+                i = dialect == SqlDialect.PostgreSql
+                    ? EndOf(sql, i, static c => IsPostgreSqlNameStart(c) || char.IsAsciiDigit(c) || c == '$')
+                    : EndOf(sql, i, static c => char.IsLetterOrDigit(c) || c == '_');
                 kind = Kind.Word;
             }
             else if (char.IsAsciiDigit(c))
@@ -155,6 +157,19 @@ internal static class ReadOnlySql
 
         return tokens;
     }
+
+    /// <summary>
+    /// PostgreSQL knows only the six spaces of ASCII. Every other character beyond ASCII belongs to a name there, a
+    /// no-break space and a euro sign too.
+    /// </summary>
+    private static bool IsSpace(char c, SqlDialect dialect) =>
+        dialect == SqlDialect.PostgreSql ? c is ' ' or (>= '\t' and <= '\r') : char.IsWhiteSpace(c);
+
+    /// <summary>
+    /// What a name or the tag of a dollar quote begins with in PostgreSQL. A name may go on with digits and $, so the $$ in
+    /// <c>a$$</c> opens no quote.
+    /// </summary>
+    private static bool IsPostgreSqlNameStart(char c) => char.IsAsciiLetter(c) || c == '_' || c >= '\u0080';
 
     private static bool StartsWith(string sql, int index, string text) =>
         string.CompareOrdinal(sql, index, text, 0, text.Length) == 0;
@@ -219,14 +234,9 @@ internal static class ReadOnlySql
         {
             delimiterEnd = next + 1;
         }
-        else if (IsDollarTagStart(sql[next]))
+        else if (IsPostgreSqlNameStart(sql[next]))
         {
-            var j = next + 1;
-            while (j < sql.Length && IsDollarTagContinuation(sql[j]))
-            {
-                j++;
-            }
-
+            var j = EndOf(sql, next, static c => IsPostgreSqlNameStart(c) || char.IsAsciiDigit(c));
             if (j >= sql.Length || sql[j] != '$')
             {
                 end = start;
@@ -251,12 +261,6 @@ internal static class ReadOnlySql
         end = delimiterEnd + closeOffset + delimiter.Length;
         return true;
     }
-
-    private static bool IsDollarTagStart(char c) =>
-        char.IsAsciiLetter(c) || c == '_' || c >= '\u0080';
-
-    private static bool IsDollarTagContinuation(char c) =>
-        char.IsAsciiLetterOrDigit(c) || c == '_' || c >= '\u0080';
 
     private static int EndOf(string sql, int start, Func<char, bool> belongs)
     {
