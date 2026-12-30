@@ -235,6 +235,67 @@ public sealed class ParallelAsyncExtensionsTests
         Assert.AreSequenceEqual([0, 1], results.Order());
     }
 
+    // Bug caught: "no limit" that passes the check and fails at the first element with an error about something else.
+    [TestMethod]
+    public void TooManyWorkers_AreRefusedAtTheCall()
+    {
+        var unordered = Assert.ThrowsExactly<ArgumentOutOfRangeException>(
+            () => RangeAsync(1).SelectParallel(int.MaxValue, static (item, _) => ValueTask.FromResult(item), TestContext.CancellationToken));
+        var ordered = Assert.ThrowsExactly<ArgumentOutOfRangeException>(
+            () => RangeAsync(1).SelectParallelOrdered(int.MaxValue, static (item, _) => ValueTask.FromResult(item), TestContext.CancellationToken));
+
+        Assert.AreEqual("degreeOfParallelism", unordered.ParamName);
+        Assert.AreEqual("degreeOfParallelism", ordered.ParamName);
+    }
+
+    // Bug caught: a callback on the token that throws, so that the loop ends while a selector still runs, or so that
+    // the caller sees the error of the callback and not the reason why everything stopped.
+    [TestMethod]
+    [DataRow(true, DisplayName = "the source fails")]
+    [DataRow(false, DisplayName = "the consumer stops early")]
+    public async Task ACallbackThatThrows_NeitherHidesTheReasonNorLeavesASelectorRunning(bool sourceFails)
+    {
+        var running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async IAsyncEnumerable<int> Source()
+        {
+            yield return 0;
+            yield return 1;
+            await running.Task;
+            if (sourceFails)
+            {
+                throw new InvalidOperationException("source boom");
+            }
+        }
+
+        var results = Source().SelectParallel(
+            degreeOfParallelism: 2,
+            async (item, token) =>
+            {
+                if (item == 1)
+                {
+                    await using var registration = token.Register(static () => throw new InvalidOperationException("callback boom"));
+                    running.SetResult();
+                    await release.Task;
+                }
+
+                return item;
+            },
+            TestContext.CancellationToken).GetAsyncEnumerator(TestContext.CancellationToken);
+        Assert.IsTrue(await results.MoveNextAsync());
+        await running.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CancellationToken);
+
+        var stopping = sourceFails ? results.MoveNextAsync().AsTask() : results.DisposeAsync().AsTask();
+        await Task.WhenAny(stopping, Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.CancellationToken));
+        var stoppedBeforeTheSelector = stopping.IsCompleted;
+        release.SetResult();
+        var error = await Assert.ThrowsAsync<Exception>(() => stopping.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CancellationToken));
+
+        Assert.IsFalse(stoppedBeforeTheSelector);
+        Assert.AreEqual(sourceFails ? "source boom" : "callback boom", (error as AggregateException)?.InnerException?.Message ?? error.Message);
+    }
+
     private static async IAsyncEnumerable<int> RangeAsync(int count)
     {
         for (var i = 0; i < count; i++)

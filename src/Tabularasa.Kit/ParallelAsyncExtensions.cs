@@ -49,6 +49,7 @@ public static class ParallelAsyncExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(selector);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(degreeOfParallelism);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(degreeOfParallelism, int.MaxValue / 2); // the buffers hold twice as many
 
         return Core(source, degreeOfParallelism, selector, cancellationToken);
 
@@ -85,7 +86,14 @@ public static class ParallelAsyncExtensions
 
                 if (Interlocked.CompareExchange(ref failure, ex, null) is null)
                 {
-                    await cts.CancelAsync().ConfigureAwait(false);
+                    try
+                    {
+                        await cts.CancelAsync().ConfigureAwait(false);
+                    }
+                    catch (AggregateException)
+                    {
+                        // From callbacks on the token. The caller gets the first failure, the reason for the cancellation.
+                    }
                 }
             }
 
@@ -151,13 +159,20 @@ public static class ParallelAsyncExtensions
             }
             finally
             {
-                await cts.CancelAsync().ConfigureAwait(false);
                 try
                 {
-                    await completion.ConfigureAwait(false);
+                    await cts.CancelAsync().ConfigureAwait(false);
                 }
-                catch (OperationCanceledException)
+                finally
                 {
+                    // A callback on the token can throw. The workers are waited for all the same.
+                    try
+                    {
+                        await completion.ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
                 }
             }
 
@@ -189,6 +204,7 @@ public static class ParallelAsyncExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(selector);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(degreeOfParallelism);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(degreeOfParallelism, int.MaxValue / 2); // the buffers hold twice as many
 
         return CoreOrdered(source, degreeOfParallelism, selector, cancellationToken);
 
