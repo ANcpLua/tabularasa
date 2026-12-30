@@ -64,7 +64,8 @@ Arbeite von innen nach außen; der Compiler zeigt dir bei jedem Schritt fehlende
 
 1. **Felder & Regeln (Domain):** `src/Tabularasa.Domain/<Name>.cs` — Eigenschaften, Statuswerte,
    `Check(...)`, `Create(...)`, `Rehydrate(...)` und Zustandsübergänge (`CanMoveTo` / `MoveTo`).
-   `I<Name>Repository.cs` für neue Suchfilter oder Abfragen ergänzen.
+   `I<Name>Repository.cs` für neue Suchfilter oder Abfragen ergänzen. Geprüft wird beim Anlegen und Ändern, **nicht beim Laden**
+   (`Rehydrate`): Eine alte Zeile, die eine Regel von heute verletzt, soll in der Liste stehen, damit man sie reparieren kann.
 2. **Anwendungsfälle (Application):** `src/Tabularasa.Application/<Name>Service.cs` — neue
    Parameter, Geschäftsregeln und stabile Fehlercodes (`<name_snake>.*`) als `Result<T>` zurückgeben.
 3. **SQL & Repository (Data):** `sql/migrations/<Zeitstempel>_<plural_snake>.sql` (solange die

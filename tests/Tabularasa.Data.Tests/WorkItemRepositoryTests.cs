@@ -28,6 +28,20 @@ public abstract class WorkItemRepositoryTests : DatabaseTestBase
         Assert.IsFalse(await Repository.DeleteAsync(item.Id, TestContext.CancellationToken));
     }
 
+    // Bug caught: one old row that breaks a rule of today takes the whole list down.
+    [TestMethod]
+    public async Task Search_ShowsARowThatWouldNotBeAcceptedToday()
+    {
+        await MigrateAsync();
+        var old = WorkItem.Rehydrate(
+            Guid.NewGuid(), " ", "", WorkItemStatus.Done, DateTimeOffset.UnixEpoch, version: 1);
+        Assert.IsNotEmpty(WorkItem.Check(old.Code, old.Title));
+
+        Assert.IsTrue(await Repository.TryAddAsync(old, TestContext.CancellationToken));
+
+        Assert.AreEqual(old.Id, Assert.ContainsSingle((await SearchAsync(new WorkItemFilter())).Items).Id);
+    }
+
     [TestMethod]
     public async Task TryAdd_SaysNoToACodeThatIsTaken()
     {

@@ -44,9 +44,22 @@ public sealed record WorkItem
         return problems;
     }
 
-    public static WorkItem Create(string code, string title, DateTimeOffset createdUtc) =>
-        Rehydrate(Guid.CreateVersion7(createdUtc), code, title, WorkItemStatus.Open, createdUtc, version: 1);
+    /// <summary>A new work item. The rules of <see cref="Check" /> hold from here on.</summary>
+    public static WorkItem Create(string code, string title, DateTimeOffset createdUtc)
+    {
+        if (Check(code, title) is { Count: > 0 } problems)
+        {
+            throw new ArgumentException(string.Join(' ', problems.SelectMany(static p => p.Value)));
+        }
 
+        return new WorkItem(
+            Guid.CreateVersion7(createdUtc), code.Trim(), title.Trim(), WorkItemStatus.Open, createdUtc.ToUniversalTime(), version: 1);
+    }
+
+    /// <summary>
+    /// A work item as it is stored. It is not checked again: a row from old data, or from before a rule got stricter,
+    /// has to load, or nobody can list or repair it.
+    /// </summary>
     public static WorkItem Rehydrate(
         Guid id, string code, string title, WorkItemStatus status, DateTimeOffset createdUtc, int version)
     {
@@ -56,12 +69,7 @@ public sealed record WorkItem
         }
 
         ArgumentOutOfRangeException.ThrowIfLessThan(version, 1);
-        if (Check(code, title) is { Count: > 0 } problems)
-        {
-            throw new ArgumentException(string.Join(' ', problems.SelectMany(static p => p.Value)));
-        }
-
-        return new WorkItem(id, code.Trim(), title.Trim(), status, createdUtc.ToUniversalTime(), version);
+        return new WorkItem(id, code, title, status, createdUtc.ToUniversalTime(), version);
     }
 
     public bool CanMoveTo(WorkItemStatus newStatus) => (Status, newStatus) switch
