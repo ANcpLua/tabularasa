@@ -154,10 +154,10 @@ class ReleaseCliGitTests(unittest.TestCase):
             private_bare = root / "forgejo.git"
             clone_dir = root / "work"
 
-            subprocess.run(["git", "init", "--bare", str(template_bare)], check=True, capture_output=True)
-            subprocess.run(["git", "init", "--bare", str(private_bare)], check=True, capture_output=True)
+            subprocess.run(["git", "init", "--bare", "-b", "main", str(template_bare)], check=True, capture_output=True)
+            subprocess.run(["git", "init", "--bare", "-b", "main", str(private_bare)], check=True, capture_output=True)
             self._git("push", str(template_bare), "main:main")
-            subprocess.run(["git", "clone", str(template_bare), str(clone_dir)], check=True, capture_output=True)
+            subprocess.run(["git", "clone", "-b", "main", str(template_bare), str(clone_dir)], check=True, capture_output=True)
             self._git("config", "user.name", "Test User", cwd=clone_dir)
             self._git("config", "user.email", "test@example.invalid", cwd=clone_dir)
 

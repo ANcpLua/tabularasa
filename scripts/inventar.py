@@ -2475,6 +2475,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args(argv)
     target: Path = args.folder
     if not _is_dir(target):
@@ -2492,8 +2495,6 @@ def main(argv: list[str] | None = None) -> int:
         with open(_fs_path(args.out), "w", encoding="utf-8", newline="\n") as handle:
             handle.write(output)
     else:
-        if hasattr(sys.stdout, "reconfigure"):
-            sys.stdout.reconfigure(encoding="utf-8")
         sys.stdout.write(output)
     return 0
 
