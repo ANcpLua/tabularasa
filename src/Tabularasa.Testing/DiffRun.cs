@@ -29,7 +29,7 @@ public static class DiffRun
         IEnumerable<TInput> inputs,
         Func<TInput, TOld> oldFunc,
         Func<TInput, TNew> newFunc,
-        bool scrub = true)
+        bool scrub = false)
     {
         ArgumentNullException.ThrowIfNull(inputs);
         ArgumentNullException.ThrowIfNull(oldFunc);
@@ -53,7 +53,7 @@ public static class DiffRun
         IEnumerable<TInput> inputs,
         Func<TInput, TOld> oldFunc,
         Func<TInput, TNew> newFunc,
-        bool scrub = true)
+        bool scrub = false)
     {
         ArgumentNullException.ThrowIfNull(inputs);
         var list = inputs as IReadOnlyList<TInput> ?? [.. inputs];
@@ -75,7 +75,7 @@ public static class DiffRun
         IEnumerable<TInput> inputs,
         Func<TInput, CancellationToken, Task<TOld>> oldFunc,
         Func<TInput, CancellationToken, Task<TNew>> newFunc,
-        bool scrub = true,
+        bool scrub = false,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(inputs);
@@ -101,7 +101,7 @@ public static class DiffRun
         IEnumerable<TInput> inputs,
         Func<TInput, CancellationToken, Task<TOld>> oldFunc,
         Func<TInput, CancellationToken, Task<TNew>> newFunc,
-        bool scrub = true,
+        bool scrub = false,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(inputs);

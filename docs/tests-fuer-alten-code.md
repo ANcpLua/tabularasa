@@ -8,7 +8,7 @@ falsch ist. Erst wenn dieser Charakterisierungstest grün steht, wird umgebaut.
 | Werkzeug | Zweck |
 | --- | --- |
 | `Golden.Check(wert)` | Vergleicht Text oder JSON gegen `*.verified.*` neben dem Test. Fehlt die Datei oder weicht sie ab, wird der Test rot, schreibt `*.received.*` daneben und nennt die erste abweichende Zeile samt Übernahme-Befehl. Nimmt nie still an. |
-| `Scrub.Volatile(text)` | Ersetzt Pfade, GUIDs, Daten und Dauern durch `<path_1>`, `<guid_1>`, `<date_1>`, `<duration_1>` — gleiche Werte gleich, damit Beziehungen sichtbar bleiben. Läuft bei `Golden.Check` standardmäßig mit (`scrub: false` für feste Testdaten). |
+| `Scrub.Volatile(text)` | Ersetzt Pfade, GUIDs, Daten und Dauern durch `<path_1>`, `<guid_1>`, `<date_1>`, `<duration_1>` — gleiche Werte gleich, damit Beziehungen sichtbar bleiben. Nur auf Wunsch: `Golden.Check(wert, scrub: true)`. Nimm es, wenn sich Werte bei jedem Lauf ändern, sonst fällt ein falsches Fälligkeitsdatum nicht auf. |
 | `Combinations.Run(...)` | Schickt alle Kombinationen von 1–4 Eingabelisten durch eine Funktion und liefert eine Markdown-Tabelle (inkl. `THROWS Typ: Text`). |
 | `DiffRun.AssertSame(...)` | Lässt Alt und Neu mit denselben Eingaben laufen und meldet nur die Unterschiede (sync und `AssertSameAsync`). |
 
@@ -77,7 +77,7 @@ internal static decimal Calculate(decimal netAmount, decimal discountPercent, Da
 var table = Combinations.Run(
     [0m, 100m, 99.99m], [0m, 10m], [weekday, weekend],
     static (net, discount, now) => Step1LegacyOrderPricer.Calculate(net, discount, now, weekendFee: 5m));
-Golden.Check(table, scrub: false);
+Golden.Check(table);
 ```
 
 ### 2. `protected`-Konstruktor + `protected virtual`-Nahtstellen *(mittleres Risiko)*

@@ -116,7 +116,7 @@ public sealed class SqlMigrationRunner
         }
         catch
         {
-            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            await CleanUpAsync(() => transaction.RollbackAsync(CancellationToken.None)).ConfigureAwait(false);
             throw;
         }
     }
@@ -236,13 +236,10 @@ public sealed class SqlMigrationRunner
                 }
                 catch
                 {
-                    await connection.ExecuteAsync(
-                        new CommandDefinition(
-                            "ROLLBACK TO SAVEPOINT tabularasa_migration; RELEASE SAVEPOINT tabularasa_migration;",
-                            cancellationToken: CancellationToken.None)).ConfigureAwait(false);
-                    await connection.ExecuteAsync(
-                        new CommandDefinition("COMMIT;", cancellationToken: CancellationToken.None)).ConfigureAwait(false);
                     outerActive = false;
+                    await CleanUpAsync(() => connection.ExecuteAsync(new CommandDefinition(
+                        "ROLLBACK TO SAVEPOINT tabularasa_migration; RELEASE SAVEPOINT tabularasa_migration; COMMIT;",
+                        cancellationToken: CancellationToken.None))).ConfigureAwait(false);
                     throw;
                 }
             }
@@ -256,8 +253,8 @@ public sealed class SqlMigrationRunner
         {
             if (outerActive)
             {
-                await connection.ExecuteAsync(
-                    new CommandDefinition("ROLLBACK;", cancellationToken: CancellationToken.None)).ConfigureAwait(false);
+                await CleanUpAsync(() => connection.ExecuteAsync(
+                    new CommandDefinition("ROLLBACK;", cancellationToken: CancellationToken.None))).ConfigureAwait(false);
             }
         }
     }
@@ -287,7 +284,7 @@ public sealed class SqlMigrationRunner
                 }
                 catch
                 {
-                    await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    await CleanUpAsync(() => transaction.RollbackAsync(CancellationToken.None)).ConfigureAwait(false);
                     throw;
                 }
             }
@@ -296,7 +293,21 @@ public sealed class SqlMigrationRunner
         }
         finally
         {
-            await ReleaseSessionLockAsync(connection).ConfigureAwait(false);
+            // Closing the connection gives the lock back as well.
+            await CleanUpAsync(() => ReleaseSessionLockAsync(connection)).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Tidies up after a failure. When that fails too, the first failure is the one worth reading.</summary>
+    private static async Task CleanUpAsync(Func<Task> cleanUp)
+    {
+        try
+        {
+            await cleanUp().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is DbException or InvalidOperationException)
+        {
+            // The caller is about to throw what went wrong first.
         }
     }
 

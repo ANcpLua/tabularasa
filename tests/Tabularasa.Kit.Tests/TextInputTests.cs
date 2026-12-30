@@ -5,6 +5,10 @@ namespace Tabularasa.Kit.Tests;
 [TestClass]
 public sealed class TextInputTests
 {
+    // Bug caught: a mark that turns the reading direction, so that a text shows something else than it holds.
+    [TestMethod]
+    public void Clean_DropsMarksNobodySees() => Assert.AreEqual("abcdef", TextInput.Clean("abc\u202Ed\u2066e\uFEFFf"));
+
     // Fails if Clean glues words across tabs/newlines, leaves control or NBSP characters behind, or returns "" instead of null.
     [TestMethod]
     public void Clean_NormalizesWhitespaceDropsControlsAndTurnsEmptyIntoNull()

@@ -1,4 +1,3 @@
-using System.Data;
 using System.Data.Common;
 
 namespace Tabularasa.Data;
@@ -66,22 +65,8 @@ public sealed class DbTransactionScope
         s_active.Value = new ActiveScope(connections, connection, transaction, previous);
         try
         {
-            var result = await work(scope, cancellationToken).ConfigureAwait(false);
-            if (!scope._committed)
-            {
-                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
-            }
-
-            return result;
-        }
-        catch
-        {
-            if (!scope._committed && connection.State == ConnectionState.Open)
-            {
-                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
-            }
-
-            throw;
+            // Without CommitAsync the transaction rolls back when it is disposed, after an exception as well.
+            return await work(scope, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -95,11 +80,11 @@ public sealed class DbTransactionScope
     {
         if (FindActive(connections) is { } active)
         {
-            return new DbConnectionLease(active.Connection, active.Transaction, ownsConnection: false);
+            return active.Lend();
         }
 
         var connection = await connections.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        return new DbConnectionLease(connection, transaction: null, ownsConnection: true);
+        return new DbConnectionLease(connection, transaction: null, connection.DisposeAsync);
     }
 
     private static ActiveScope? FindActive(IDbConnectionFactory connections)
@@ -115,30 +100,50 @@ public sealed class DbTransactionScope
         return null;
     }
 
-    private sealed record ActiveScope(
-        IDbConnectionFactory Connections,
-        DbConnection Connection,
-        DbTransaction Transaction,
-        ActiveScope? Previous);
+    private sealed class ActiveScope(
+        IDbConnectionFactory connections, DbConnection connection, DbTransaction transaction, ActiveScope? previous)
+    {
+        private int _lent;
+
+        public IDbConnectionFactory Connections => connections;
+
+        public ActiveScope? Previous => previous;
+
+        /// <summary>A connection does one thing at a time. Two calls at once would mix up their answers.</summary>
+        public DbConnectionLease Lend()
+        {
+            if (Interlocked.Exchange(ref _lent, 1) == 1)
+            {
+                throw new InvalidOperationException(
+                    "Two repository calls run at the same time in one transaction. Await them one after the other, without Task.WhenAll.");
+            }
+
+            return new DbConnectionLease(connection, transaction, () =>
+            {
+                Volatile.Write(ref _lent, 0);
+                return ValueTask.CompletedTask;
+            });
+        }
+    }
 }
 
-/// <summary>Borrows the active transaction's connection, or owns a fresh one and closes it on dispose.</summary>
+/// <summary>A connection for one call: borrowed from the running transaction, or its own and closed afterwards.</summary>
 public sealed class DbConnectionLease : IAsyncDisposable
 {
-    private readonly bool _ownsConnection;
+    private readonly Func<ValueTask> _giveBack;
 
-    internal DbConnectionLease(DbConnection connection, DbTransaction? transaction, bool ownsConnection)
+    internal DbConnectionLease(DbConnection connection, DbTransaction? transaction, Func<ValueTask> giveBack)
     {
         Connection = connection;
         Transaction = transaction;
-        _ownsConnection = ownsConnection;
+        _giveBack = giveBack;
     }
 
     public DbConnection Connection { get; }
 
     public DbTransaction? Transaction { get; }
 
-    public ValueTask DisposeAsync() => _ownsConnection ? Connection.DisposeAsync() : ValueTask.CompletedTask;
+    public ValueTask DisposeAsync() => _giveBack();
 }
 
 /// <summary>Lets repositories join an open <see cref="DbTransactionScope" /> automatically.</summary>

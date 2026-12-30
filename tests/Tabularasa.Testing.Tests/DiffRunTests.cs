@@ -44,7 +44,8 @@ public sealed class DiffRunTests
             {
                 var id = Guid.NewGuid();
                 return (code, id, id, DateTimeOffset.UtcNow.AddSeconds(5));
-            });
+            },
+            scrub: true);
 
         // New side accidentally generates two different GUIDs instead of reusing one: must fail.
         var differences = DiffRun.Find(
@@ -54,7 +55,8 @@ public sealed class DiffRunTests
                 var id = Guid.NewGuid();
                 return (id, id);
             },
-            newFunc: static _ => (Guid.NewGuid(), Guid.NewGuid()));
+            newFunc: static _ => (Guid.NewGuid(), Guid.NewGuid()),
+            scrub: true);
 
         var only = Assert.ContainsSingle(differences);
         Assert.AreEqual("(<guid_1>, <guid_1>)", only.Old);

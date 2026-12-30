@@ -146,23 +146,28 @@
 @code {
     private static readonly CultureInfo s_german = CultureInfo.GetCultureInfo("de-DE");
     private readonly CancellationTokenSource _disposed = new();
+    private CancellationToken _closed; // read once: a late click may still come when the source is disposed
 
-    protected override Task OnInitializedAsync() => Model.LoadAsync(_disposed.Token);
+    protected override Task OnInitializedAsync()
+    {
+        _closed = _disposed.Token;
+        return Model.LoadAsync(_closed);
+    }
 
-    private Task ReloadAsync() => Model.LoadAsync(_disposed.Token);
+    private Task ReloadAsync() => Model.LoadAsync(_closed);
 
-    private Task CreateAsync() => Model.CreateAsync(_disposed.Token);
+    private Task CreateAsync() => Model.CreateAsync(_closed);
 
-    private Task SearchAsync() => Model.SearchAsync(_disposed.Token);
+    private Task SearchAsync() => Model.SearchAsync(_closed);
 
-    private Task ResetSearchAsync() => Model.ResetSearchAsync(_disposed.Token);
+    private Task ResetSearchAsync() => Model.ResetSearchAsync(_closed);
 
     private Task ChangeStatusAsync(WorkItemDto item, WorkItemStatusDto status) =>
-        Model.ChangeStatusAsync(item, status, _disposed.Token);
+        Model.ChangeStatusAsync(item, status, _closed);
 
-    private Task PreviousPageAsync() => Model.GoToPageAsync(Model.Page - 1, _disposed.Token);
+    private Task PreviousPageAsync() => Model.GoToPageAsync(Model.Page - 1, _closed);
 
-    private Task NextPageAsync() => Model.GoToPageAsync(Model.Page + 1, _disposed.Token);
+    private Task NextPageAsync() => Model.GoToPageAsync(Model.Page + 1, _closed);
 
     private bool HasFieldError(string field) => Model.ErrorsFor(field).Count > 0;
 

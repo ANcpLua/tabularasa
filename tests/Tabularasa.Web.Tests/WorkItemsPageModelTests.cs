@@ -114,6 +114,44 @@ public sealed class WorkItemsPageModelTests
         Assert.AreEqual("Doppelt", model.NewTitle);
     }
 
+    // Bug caught: a double click that creates twice and then says the number is taken.
+    [TestMethod]
+    public async Task ADoubleClick_SendsOnce()
+    {
+        using var answer = new ManualResetEventSlim();
+        using var stub = new StubHttpMessageHandler(request =>
+        {
+            answer.Wait(TestContext.CancellationToken);
+            return request.Method == HttpMethod.Post
+                ? StubHttpMessageHandler.Json(HttpStatusCode.Created, ItemJson(s_itemId, "US-9", "Neu", "Open", version: 1))
+                : StubHttpMessageHandler.Json(HttpStatusCode.OK, PageJson(0, 1, 10));
+        });
+        var model = new WorkItemsPageModel(StubHttpMessageHandler.CreateClient(stub)) { NewCode = "US-9", NewTitle = "Neu" };
+
+        var first = Task.Run(() => model.CreateAsync(TestContext.CancellationToken), TestContext.CancellationToken);
+        SpinWait.SpinUntil(() => model.IsBusy, TimeSpan.FromSeconds(10));
+        var second = Task.Run(() => model.CreateAsync(TestContext.CancellationToken), TestContext.CancellationToken);
+        await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(5), TestContext.CancellationToken));
+        answer.Set();
+        await Task.WhenAll(first, second);
+
+        Assert.ContainsSingle(stub.Requests.Where(static request => request.Method == HttpMethod.Post));
+    }
+
+    // Bug caught: an exception in the log for everybody who closes the page while it loads.
+    [TestMethod]
+    public async Task ClosingThePage_EndsTheCallQuietly()
+    {
+        using var closed = new CancellationTokenSource();
+        await closed.CancelAsync();
+        using var stub = new StubHttpMessageHandler(_ => throw new OperationCanceledException(closed.Token));
+        var model = new WorkItemsPageModel(StubHttpMessageHandler.CreateClient(stub));
+
+        await model.LoadAsync(closed.Token);
+
+        Assert.IsFalse(model.IsBusy);
+    }
+
     // Bug caught: leaving old form values or stale field errors behind after a successful create.
     [TestMethod]
     public async Task Create_OnSuccess_ClearsFormAndReloadsList()

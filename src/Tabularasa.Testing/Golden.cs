@@ -22,6 +22,8 @@ public sealed class GoldenMismatchException : Exception
 
 /// <summary>
 /// Compares output against a checked-in <c>*.verified.*</c> file next to the test.
+/// With <c>scrub: true</c> dates, durations, GUIDs and paths are replaced first. Ask for it only when they differ from run
+/// to run: a due date that is suddenly wrong would not show.
 /// Never accepts a file silently; writes <c>*.received.*</c> and names the first differing line and accept command.
 /// </summary>
 public static class Golden
@@ -31,7 +33,7 @@ public static class Golden
     public static void Check(
         string? actual,
         string? name = null,
-        bool scrub = true,
+        bool scrub = false,
         string extension = "txt",
         [CallerFilePath] string sourceFile = "",
         [CallerMemberName] string memberName = "")
@@ -43,7 +45,7 @@ public static class Golden
     public static void Check<T>(
         T value,
         string? name = null,
-        bool scrub = true,
+        bool scrub = false,
         string extension = "json",
         [CallerFilePath] string sourceFile = "",
         [CallerMemberName] string memberName = "")

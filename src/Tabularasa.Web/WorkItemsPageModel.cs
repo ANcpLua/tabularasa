@@ -63,20 +63,7 @@ public sealed class WorkItemsPageModel(TabularasaClient client)
         _ => "Unbekannt",
     };
 
-    public async Task LoadAsync(CancellationToken cancellationToken = default)
-    {
-        IsBusy = true;
-        ErrorMessage = null;
-        ChangedMeanwhile = false;
-        try
-        {
-            await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+    public Task LoadAsync(CancellationToken cancellationToken = default) => RunAsync(() => LoadCoreAsync(cancellationToken), cancellationToken);
 
     public Task SearchAsync(CancellationToken cancellationToken = default)
     {
@@ -104,14 +91,10 @@ public sealed class WorkItemsPageModel(TabularasaClient client)
         return LoadAsync(cancellationToken);
     }
 
-    public async Task CreateAsync(CancellationToken cancellationToken = default)
-    {
-        IsBusy = true;
-        ErrorMessage = null;
-        ChangedMeanwhile = false;
-        FieldErrors = s_emptyFields;
-        try
+    public Task CreateAsync(CancellationToken cancellationToken = default) => RunAsync(
+        async () =>
         {
+            FieldErrors = s_emptyFields;
             var result = await _client.CallAsync(
                 api => api.Api.WorkItems.PostAsync(
                     new CreateWorkItemRequest { Code = NewCode, Title = NewTitle },
@@ -126,26 +109,19 @@ public sealed class WorkItemsPageModel(TabularasaClient client)
             NewCode = "";
             NewTitle = "";
             await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+        },
+        cancellationToken);
 
-    public async Task ChangeStatusAsync(
+    public Task ChangeStatusAsync(
         WorkItemDto item, WorkItemStatusDto newStatus, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
         if (item.Id is not { } id || item.Version is not { } version)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        IsBusy = true;
-        ErrorMessage = null;
-        ChangedMeanwhile = false;
-        try
+        return RunAsync(async () =>
         {
             var result = await _client.CallAsync(
                 api => api.Api.WorkItems[id].Status.PutAsync(
@@ -167,6 +143,26 @@ public sealed class WorkItemsPageModel(TabularasaClient client)
 
             // Keep the returned item so its incremented Version is used on the next status change.
             Items = [.. Items.Select(existing => existing.Id == updated.Id ? updated : existing)];
+        }, cancellationToken);
+    }
+
+    /// <summary>One thing at a time: a double click sends once. When the page is closed meanwhile, nobody waits for the answer.</summary>
+    private async Task RunAsync(Func<Task> action, CancellationToken cancellationToken)
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        ErrorMessage = null;
+        ChangedMeanwhile = false;
+        try
+        {
+            await action().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
         }
         finally
         {

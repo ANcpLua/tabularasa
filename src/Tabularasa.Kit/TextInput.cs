@@ -263,8 +263,8 @@ public static class TextInput
             $"'{cleaned}' is not a valid ISO 8601 timestamp with an explicit offset (Z or +HH:mm).");
     }
 
-    private static bool IsInvisibleFormatChar(char c) =>
-        c is '\uFEFF' or '\u200B' or '\u200C' or '\u200D' or '\u200E' or '\u200F' or '\u2060' or '\u00AD';
+    // Byte order mark, zero-width characters, soft hyphen, and the marks that turn the reading direction.
+    private static bool IsInvisibleFormatChar(char c) => char.GetUnicodeCategory(c) == UnicodeCategory.Format;
 
     private static bool SplitSign(string cleaned, out bool isNegative, out ReadOnlySpan<char> body)
     {

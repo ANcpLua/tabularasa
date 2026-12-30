@@ -13,6 +13,19 @@ public sealed class AuthAndStartupApiTests
 {
     public TestContext TestContext { get; set; } = null!;
 
+    /// <summary>Catches the description of the whole API being open to everybody who reaches the server.</summary>
+    [TestMethod]
+    public async Task OpenApi_OutsideDevelopment_NeedsASignIn()
+    {
+        await using var api = new ApiFixture { EnvironmentName = "Production" };
+        api.UseKestrel(port: 0); // Windows sign-in needs a real connection, which the in-memory server has not.
+        using var http = api.CreateClient();
+
+        using var response = await http.GetAsync("/openapi/v1.json", TestContext.CancellationToken);
+
+        Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
     /// <summary>Catches missing [Authorize(Policy = AuthPolicies.Delete)] on WorkItemsController.Delete.</summary>
     [TestMethod]
     public async Task Delete_WithoutAdministratorRole_Returns403ProblemDetailsAndKeepsItem()

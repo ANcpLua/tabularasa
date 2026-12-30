@@ -39,7 +39,7 @@ public sealed class LegacySeamsTests
             [s_weekday, s_weekend],
             static (net, discount, now) => Step1LegacyOrderPricer.Calculate(net, discount, now, weekendFee: 5m));
 
-        Golden.Check(table, scrub: false);
+        Golden.Check(table);
     }
 
     /// <summary>Step 2 (subclass &amp; override): catches broken flow between discount lookup, clock, fee and audit call.</summary>

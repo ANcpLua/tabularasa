@@ -28,7 +28,7 @@ SUPPORTED_SCHEMA_KEYWORDS = frozenset({
     "default",
 })
 SUPPORTED_TYPES = frozenset({"null", "boolean", "integer", "number", "string", "array", "object"})
-SUPPORTED_FORMATS = frozenset({"uuid", "date-time", "int32", "int64"})
+SUPPORTED_FORMATS = frozenset({"uuid", "date-time", "date", "int32", "int64"})
 
 _INT32_MIN = -(2**31)
 _INT32_MAX = 2**31 - 1
@@ -477,6 +477,8 @@ class OpenApiValidator:
             fmt = schema["format"]
             if fmt == "uuid" and isinstance(value, str) and not _is_valid_uuid(value):
                 errors.append(f"{path}: ungültige UUID {value!r}")
+            elif fmt == "date" and isinstance(value, str) and not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])", value):
+                errors.append(f"{path}: ungültiger date-Wert {value!r}")
             elif fmt == "date-time" and isinstance(value, str) and not _is_valid_datetime(value):
                 errors.append(f"{path}: ungültiger date-time-Wert {value!r}")
             elif fmt == "int32" and isinstance(value, int) and not isinstance(value, bool):

@@ -98,7 +98,18 @@ public sealed class GoldenTests : IDisposable
             ExportPath = Path.Combine(_tempDir, "export.csv"),
         };
 
-        Golden.Check(record);
+        Golden.Check(record, scrub: true);
+    }
+
+    /// <summary>Catches a wrong due date that passes because every date was replaced without asking.</summary>
+    [TestMethod]
+    public void ADate_IsComparedUnlessScrubbingIsAskedFor()
+    {
+        File.WriteAllText(Path.Combine(_tempDir, "SampleTests.Due.verified.txt"), "due 2026-01-15");
+
+        Assert.ThrowsExactly<GoldenMismatchException>(
+            () => Golden.Check("due 2099-12-31", sourceFile: _fakeTestFile, memberName: "Due"));
+        Assert.IsNotEmpty(DiffRun.Find(["x"], static _ => new DateOnly(2026, 1, 15), static _ => new DateOnly(2099, 12, 31)));
     }
 
     /// <summary>Catches emitting POSIX mv on Windows PowerShell or breaking accept commands on paths with spaces.</summary>

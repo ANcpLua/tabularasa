@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Dapper;
+using Microsoft.Data.Sqlite;
 using Tabularasa.Domain;
 using Tabularasa.Kit;
 
@@ -217,6 +218,21 @@ public abstract class DatabaseTests : DatabaseTestBase
                 TestContext.CancellationToken));
     }
 
+    // Bug caught: two calls on one connection at once, which mixed up their answers or crashed inside the driver.
+    [TestMethod]
+    public async Task TransactionScope_SaysSoWhenTwoCallsRunAtOnce()
+    {
+        await MigrateAsync();
+
+        await DbTransactionScope.RunAsync(Database.Factory, async (_, ct) =>
+        {
+            await using var first = await Database.Factory.AcquireConnectionAsync(ct);
+            var second = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                async () => await Repository.GetByCodeAsync("US-1", ct));
+            Assert.Contains("one after the other", second.Message);
+        }, TestContext.CancellationToken);
+    }
+
     // Bug caught: ReadOnlyDatabase allowing write SQL, stacked queries, writable CTEs, or falsely blocking harmless literals/comments.
     [TestMethod]
     public async Task ReadOnlyDatabase_ReadsRowsAndRefusesWriteQueries()
@@ -347,6 +363,41 @@ public abstract class DatabaseTests : DatabaseTestBase
 public sealed class SqliteDatabaseTests : DatabaseTests
 {
     internal override TestDatabase CreateDatabase() => new SqliteTestDatabase();
+
+    // Bug caught: a pooled connection that stays read-only and is then handed to code that wants to write.
+    [TestMethod]
+    public async Task ReadOnlyDatabase_LeavesPooledConnectionsWritable()
+    {
+        await MigrateAsync();
+        var pooled = Database.ConnectionString.Replace("Pooling=False", "Pooling=True", StringComparison.Ordinal);
+        await using var write = new SqliteConnection(pooled);
+        try
+        {
+            await new ReadOnlyDatabase(Database.Provider, pooled, SqlDialect.Sqlite)
+                .QueryAsync<string>("SELECT code FROM work_items", cancellationToken: TestContext.CancellationToken);
+
+            Assert.AreEqual(0, await write.ExecuteAsync("DELETE FROM work_items"));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools(); // Windows cannot delete the file while the pool holds it
+        }
+    }
+
+    // Bug caught: "cannot rollback" in place of the reason why the migration failed.
+    [TestMethod]
+    public async Task MigrationRunner_ReportsTheFirstFailureAndNotTheOneOfTidyingUp()
+    {
+        var migrations = Directory.CreateDirectory(Path.Combine(TempDir, "migrations")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(migrations, "001_twice.sql"),
+            "CREATE TABLE t (id INT UNIQUE ON CONFLICT ROLLBACK); INSERT INTO t VALUES (1); INSERT INTO t VALUES (1);",
+            TestContext.CancellationToken);
+
+        var error = await Assert.ThrowsExactlyAsync<SqliteException>(
+            () => Runner.ApplyMigrationsAsync(migrations, TestContext.CancellationToken));
+
+        Assert.Contains("UNIQUE constraint failed", error.Message);
+    }
 }
 
 [TestClass]

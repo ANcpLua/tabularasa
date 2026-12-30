@@ -14,6 +14,23 @@ public sealed class RequestLoggingApiTests
 {
     public TestContext TestContext { get; set; } = null!;
 
+    /// <summary>Catches a name with a line break that writes a log line of its own.</summary>
+    [TestMethod]
+    public async Task AUserName_CannotWriteItsOwnLogLine()
+    {
+        var logs = new LogCollector();
+        await using var api = new ApiFixture
+        {
+            Logs = logs,
+            ConfigureTestServices = static services => services.UseTestUser("alice\r\ninfo: forged"),
+        };
+        using var http = api.CreateClient();
+
+        using var response = await http.GetAsync("/api/work-items", TestContext.CancellationToken);
+
+        Assert.AreEqual("aliceinfo: forged", Assert.ContainsSingle(logs.Entries.Where(static e => e.EventId.Id == 1000)).Properties["User"]);
+    }
+
     /// <summary>Catches logging raw URLs, query parameters, request payloads or missing structured fields.</summary>
     [TestMethod]
     public async Task EachRequest_LogsOneLineWithMethodRouteTemplateStatusDurationAndUser_WithoutValuesOrContent()

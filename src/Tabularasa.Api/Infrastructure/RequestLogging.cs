@@ -51,7 +51,8 @@ internal sealed partial class RequestLoggingMiddleware(
 
     private static string UserName(ClaimsPrincipal user) => user.Identity switch
     {
-        { IsAuthenticated: true, Name: { Length: > 0 } name } => name,
+        // A line break in a name would write a log line of its own.
+        { IsAuthenticated: true, Name: { Length: > 0 } name } => string.Concat(name.Where(static c => !char.IsControl(c))),
         _ => "anonymous",
     };
 

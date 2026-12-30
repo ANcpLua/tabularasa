@@ -16,6 +16,22 @@ public sealed class ErrorHandlingApiTests
 {
     public TestContext TestContext { get; set; } = null!;
 
+    /// <summary>Catches a number that is no status and gets through to the mapping, which answered 500.</summary>
+    [TestMethod]
+    [DataRow("999")]
+    [DataRow("\"Bogus\"")]
+    public async Task AnUnknownStatusInTheBody_IsABadRequest(string status)
+    {
+        await using var api = new ApiFixture();
+        using var http = api.CreateClient();
+        using var body = new StringContent(
+            $$"""{"status":{{status}},"expectedVersion":1}""", System.Text.Encoding.UTF8, "application/json");
+
+        using var response = await http.PutAsync($"/api/work-items/{Guid.NewGuid()}/status", body, TestContext.CancellationToken);
+
+        Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     /// <summary>Catches missing UseStatusCodePages or missing traceId customization on 404 (even with Accept: text/plain).</summary>
     [TestMethod]
     [DataRow("application/json", DisplayName = "default JSON client")]

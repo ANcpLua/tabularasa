@@ -26,7 +26,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapApiHealthChecks("/health");
-app.MapOpenApi().AllowAnonymous(); // /openapi/v1.json
+app.MapOpenApi(); // /openapi/v1.json, for people who are signed in
 
 // The build starts this program to write the OpenAPI document. It has no database then.
 if (!DatabaseSetup.IsOpenApiGeneration())
@@ -38,6 +38,6 @@ await app.RunAsync();
 
 static void ConfigureJson(JsonSerializerOptions options)
 {
-    options.Converters.Add(new JsonStringEnumConverter());
+    options.Converters.Add(new JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false));
     options.NumberHandling = JsonNumberHandling.Strict;
 }

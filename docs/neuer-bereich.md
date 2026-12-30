@@ -70,10 +70,13 @@ Arbeite von innen nach außen; der Compiler zeigt dir bei jedem Schritt fehlende
 3. **SQL & Repository (Data):** `sql/migrations/<Zeitstempel>_<plural_snake>.sql` (solange die
    Migration noch nicht auf einer geteilten Datenbank lief; sonst eine neue Migration mit neuem
    Zeitstempel anlegen) und `src/Tabularasa.Data/<Name>Repository.cs` (`SelectColumns`, `INSERT`,
-   `UPDATE`, `Row`, `ToRow`, `ToDomain`).
+   `UPDATE`, `Row`, `ToRow`, `ToDomain`). Das Vorbild speichert Zeit als ISO-Text (`VARCHAR(40)`, ein Datum entsprechend
+   `VARCHAR(10)` mit `yyyy-MM-dd`), weil das in jeder Datenbank gleich ist und sich richtig sortiert. Steht die Datenbank fest,
+   nimm ihre eigenen Typen (`date`, `datetimeoffset`).
 4. **Contracts, Mapping & Controller (API):** `src/Tabularasa.Contracts/<Name>Contracts.cs`,
    `src/Tabularasa.Api/Mapping/<Name>Mapping.cs` und `Controllers/<Plural>Controller.cs`. Ein
-   Build aktualisiert `openapi/tabularasa.json`; danach bei Bedarf den Kiota-Client neu erzeugen.
+   Build aktualisiert `openapi/tabularasa.json`; `.\scripts\update-client.ps1` erzeugt daraus den Client. Ein `DateOnly` heißt dort
+   `Microsoft.Kiota.Abstractions.Date`.
 5. **Tests in jeder Schicht:** `<Name>ServiceTests.cs`, `<Name>RepositoryTests.cs` und
    `<Plural>ApiTests.cs` an die echten Felder und Geschäftsregeln (`BR-xxx`) anpassen.
 

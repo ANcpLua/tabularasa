@@ -6,7 +6,7 @@ namespace Tabularasa.Data;
 /// <summary>
 /// Reads from a legacy database copy without exposing any write API or implementing <see cref="IDbConnectionFactory" />.
 /// Real enforcement belongs in the database (a SELECT-only user/role, or a read-only SQLite file):
-/// this class turns on session read-only mode where supported (SQLite, PostgreSQL) and rejects non-SELECT SQL,
+/// this class asks for read-only connections where the database knows them (SQLite, PostgreSQL) and rejects non-SELECT SQL,
 /// which catches accidental writes in code but cannot replace database permissions.
 /// </summary>
 public sealed class ReadOnlyDatabase
@@ -20,25 +20,17 @@ public sealed class ReadOnlyDatabase
         "SET", "PRAGMA", "ATTACH", "DETACH", "VACUUM", "COPY", "INTO",
     };
 
-    private readonly DbProviderFactory _provider;
-    private readonly string _connectionString;
-    private readonly SqlDialect _dialect;
+    private readonly DbConnectionFactory _connections;
 
     public ReadOnlyDatabase(DbProviderFactory provider, string connectionString, SqlDialect dialect)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-        if (!Enum.IsDefined(dialect))
-        {
-            throw new ArgumentOutOfRangeException(nameof(dialect), dialect, "Unsupported SQL dialect.");
-        }
-
-        _provider = provider;
-        _connectionString = connectionString;
-        _dialect = dialect;
+        _connections = new DbConnectionFactory(
+            provider, ReadOnly(provider, connectionString, dialect), dialect, static _ => false);
     }
 
-    public SqlDialect Dialect => _dialect;
+    public SqlDialect Dialect => _connections.Dialect;
 
     public async Task<IReadOnlyList<T>> QueryAsync<T>(
         string sql, object? parameters = null, CancellationToken cancellationToken = default)
@@ -68,36 +60,33 @@ public sealed class ReadOnlyDatabase
             new CommandDefinition(sql, parameters, cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
 
-    internal async Task<DbConnection> OpenReadOnlyConnectionAsync(CancellationToken cancellationToken = default)
+    internal Task<DbConnection> OpenReadOnlyConnectionAsync(CancellationToken cancellationToken = default) =>
+        _connections.OpenConnectionAsync(cancellationToken);
+
+    /// <summary>
+    /// Asks the database for read-only connections. It is part of the connection string, so these connections have a
+    /// pool of their own and none of them comes back to code that wants to write.
+    /// </summary>
+    private static string ReadOnly(DbProviderFactory provider, string connectionString, SqlDialect dialect)
     {
-        var connection = _provider.CreateConnection()
-            ?? throw new InvalidOperationException($"{_provider.GetType().Name} creates no connections.");
-        connection.ConnectionString = _connectionString;
-        try
+        var builder = provider.CreateConnectionStringBuilder()
+            ?? throw new InvalidOperationException($"{provider.GetType().Name} builds no connection strings.");
+        builder.ConnectionString = connectionString;
+        switch (dialect)
         {
-            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-            var sessionGuardSql = _dialect switch
-            {
-                SqlDialect.Sqlite => "PRAGMA query_only = ON;",
-                SqlDialect.PostgreSql => "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY;",
-                // SQL Server has no session-level read-only toggle; database permissions must enforce it.
-                SqlDialect.SqlServer => null,
-                _ => throw new InvalidOperationException($"Unsupported SQL dialect: {_dialect}"),
-            };
-
-            if (sessionGuardSql is not null)
-            {
-                await connection.ExecuteAsync(
-                    new CommandDefinition(sessionGuardSql, cancellationToken: cancellationToken)).ConfigureAwait(false);
-            }
-
-            return connection;
+            case SqlDialect.Sqlite:
+                builder["Mode"] = "ReadOnly";
+                break;
+            case SqlDialect.PostgreSql:
+                builder["Options"] = "-c default_transaction_read_only=on";
+                break;
+            case SqlDialect.SqlServer:
+                break; // SQL Server knows no such setting: only the rights of the user protect the data there.
+            default:
+                throw new ArgumentOutOfRangeException(nameof(dialect), dialect, "Unsupported SQL dialect.");
         }
-        catch
-        {
-            await connection.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
+
+        return builder.ConnectionString;
     }
 
     internal static void EnsureReadOnlySql(string sql)
@@ -121,7 +110,7 @@ public sealed class ReadOnlyDatabase
             if (c == '-' && i + 1 < sql.Length && sql[i + 1] == '-')
             {
                 i += 2;
-                while (i < sql.Length && sql[i] != '\n')
+                while (i < sql.Length && sql[i] is not ('\n' or '\r'))
                 {
                     i++;
                 }
