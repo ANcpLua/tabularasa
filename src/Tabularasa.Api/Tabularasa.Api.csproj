@@ -2,7 +2,9 @@
   <PropertyGroup>
     <UserSecretsId>tabularasa-api</UserSecretsId>
     <!-- Each build writes openapi/tabularasa.json; the client is generated from it (scripts/update-client.ps1). -->
+    <!-- Not when it is built for another computer: the build starts the program to ask it. -->
     <OpenApiGenerateDocuments>true</OpenApiGenerateDocuments>
+    <OpenApiGenerateDocuments Condition="'$(RuntimeIdentifier)' != ''">false</OpenApiGenerateDocuments>
     <OpenApiDocumentsDirectory>$(MSBuildThisFileDirectory)../../openapi</OpenApiDocumentsDirectory>
     <OpenApiGenerateDocumentsOptions>--file-name tabularasa</OpenApiGenerateDocumentsOptions>
   </PropertyGroup>
