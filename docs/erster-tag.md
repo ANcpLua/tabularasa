@@ -1,8 +1,16 @@
 # Der erste Tag
 
 Jeder Schritt steht für sich. Nach jedem hast du etwas in der Hand, auch wenn der nächste heute nicht mehr drankommt.
+Die Schritte 1 bis 5 gehen ohne Zugang zum Git-Server; gepusht wird, wenn es ihn gibt.
 
-## 1. Der Laptop baut und testet (30 Minuten)
+## 0. Vorher fragen
+
+- [ ] **„Darf ich hier selbst etwas installieren?“** `bootstrap.ps1` startet Installationen. Das soll niemanden überraschen, der die Rechner betreut.
+- [ ] Wo liegt der alte Bestand, und darf ich ihn auf diesen Laptop kopieren?
+
+Dann die Vorlage auf den Laptop holen und von der öffentlichen Adresse trennen: [windows.md](windows.md), Abschnitt 1.
+
+## 1. Der Laptop baut und testet
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap.ps1 -DryRun   # zeigt nur, was fehlt
@@ -12,7 +20,28 @@ dotnet test --solution tabularasa.slnx
 
 Kein Admin, kein winget oder kein Internet? Dann [windows.md](windows.md), Abschnitt 2 und 3.
 
-## 2. Sehen, dass es läuft (5 Minuten)
+## 2. Den alten Bestand verstehen, ohne ihn anzufassen
+
+```powershell
+python scripts\inventar.py C:\pfad\zum\alten\bestand --out docs\ist-inventar\00-technik.md
+```
+
+Das liest nur. Danach weißt du, welche Projekte es gibt, was davon ohne Support läuft, warum es vermutlich nicht kompiliert, wo SQL aus Text
+zusammengesetzt wird und wo die größten Brocken liegen. Die Datei enthält bis dahin ein [Beispiel](ist-inventar/00-technik.md) aus erfundenem Code.
+Verbindungszeichenfolgen nennt der Bericht mit Ort und ohne Inhalt. **Er gehört trotzdem nur in das private Repository.**
+
+## 3. Fragen, die heute jemand beantworten kann
+
+- [ ] Wenn der Stand im Repository nicht kompiliert: Was läuft dann gerade, und aus welchem Stand wurde das gebaut?
+- [ ] Wer ruft die API auf (Web, Desktop, eine App am Handy), und welche Adressen davon dürfen nicht brechen?
+- [ ] Welche Datenbank ist es, und welche Version? Gibt es eine Kopie ohne echte Kundendaten?
+- [ ] Gibt es für die bezahlten Oberflächen-Pakete, die das Inventar nennt, noch eine Lizenz?
+- [ ] Wie melden sich die Leute an? Wer darf löschen?
+- [ ] Wo soll es laufen (IIS, Windows-Dienst, Container), und wer installiert dort .NET 10?
+- [ ] Ist `nuget.org` von hier erreichbar? Gibt es schon einen Runner für den Git-Server?
+- [ ] Welche Abläufe tun am meisten weh? Einer davon wird der erste neue Bereich.
+
+## 4. Sehen, dass die Vorlage läuft
 
 Zwei Fenster, ohne Docker und ohne Datenbankserver:
 
@@ -21,25 +50,7 @@ dotnet run --project src/Tabularasa.Api     # http://localhost:5080/api/work-ite
 dotnet run --project src/Tabularasa.Web     # die Adresse steht in der Ausgabe
 ```
 
-## 3. Den alten Bestand verstehen, ohne ihn anzufassen (1 Minute, dann lesen)
-
-```powershell
-python scripts\inventar.py C:\pfad\zum\alten\bestand --out docs\ist-inventar\00-technik.md
-```
-
-Das liest nur. Danach weißt du, welche Projekte es gibt, was davon ohne Support läuft, warum es vermutlich nicht kompiliert, wo SQL aus Text
-zusammengesetzt wird und wo die größten Brocken liegen. So sieht das Ergebnis aus: [Beispiel](ist-inventar/00-technik.md).
-Verbindungszeichenfolgen nennt der Bericht mit Ort und ohne Inhalt. **Der Bericht gehört trotzdem nur in das private Repository.**
-
-## 4. Fragen, die heute jemand beantworten kann
-
-- [ ] Welche Datenbank ist es, und welche Version? Gibt es eine Kopie ohne echte Kundendaten?
-- [ ] Wie melden sich die Leute an: Windows-Anmeldung oder etwas anderes? Wer darf löschen?
-- [ ] Wo soll es laufen (IIS, Windows-Dienst, Container), und wer installiert dort .NET 10?
-- [ ] Ist `nuget.org` von den Rechnern und vom Runner aus erreichbar?
-- [ ] Welche Abläufe tun am meisten weh? Einer davon wird der erste neue Bereich.
-
-## 5. Den ersten eigenen Bereich anlegen (10 Minuten)
+## 5. Den ersten eigenen Bereich anlegen
 
 ```powershell
 dotnet new install ./templates
@@ -56,5 +67,5 @@ neue API von außen und vergleicht sie mit der alten: [tools/blackbox](../tools/
 
 ## Wenn jemand fragt, warum .NET 10
 
-.NET 8 bekommt seit dem 10. November 2026 keine Sicherheitsupdates mehr, .NET 10 bis zum 14. November 2028. Die Zahlen und Quellen stehen in
-[ADR-0005](arc42/adr/ADR-0005-dotnet-10.md).
+.NET 8 bekommt von Microsoft seit dem 10. November 2026 keine Sicherheitsupdates mehr, .NET 10 bis zum 14. November 2028. Die Zahlen und Quellen
+stehen in [ADR-0005](arc42/adr/ADR-0005-dotnet-10.md).

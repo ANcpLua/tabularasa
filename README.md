@@ -1,6 +1,6 @@
 # tabularasa
 
-Startvorlage für den Neubau einer Geschäftsanwendung neben einem alten Bestand, der nicht mehr kompiliert: **.NET 10, ASP.NET Core mit
+Startvorlage für eine neue Geschäftsanwendung neben einem alten Bestand: **.NET 10, ASP.NET Core mit
 Controllern, rohes SQL mit Dapper, C#-Client aus OpenAPI, Blazor**. Kein Entity Framework, keine bezahlten Pakete, kein Docker-Zwang.
 
 **Heute ist der erste Tag? Dann [docs/erster-tag.md](docs/erster-tag.md).**

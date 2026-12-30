@@ -87,22 +87,13 @@ jobs:
       - name: Test (.NET / MSTest)
         run: dotnet test --solution tabularasa.slnx --configuration Release --no-build --report-trx --results-directory TestResults
 
+      # The Store placeholder python.exe writes to stderr, which stops Windows PowerShell 5.1 at the first try. So py goes first.
       - name: Test (Python)
         run: |
-          if (Get-Command python -ErrorAction SilentlyContinue) {
-            $pyVer = (& python --version 2>&1) -join ' '
-            if ($LASTEXITCODE -eq 0 -and $pyVer -match '^Python 3\.') {
-              & python -m unittest discover -s tests -v
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              & python -m tools.blackbox
-              exit $LASTEXITCODE
-            }
-          }
-          if (Get-Command py -ErrorAction SilentlyContinue) {
-            & py -3 -m unittest discover -s tests -v
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            & py -3 -m tools.blackbox
-            exit $LASTEXITCODE
-          }
-          Write-Error 'Python 3 is required on the runner (python or py -3).'
-          exit 1
+          $python = @('py', '-3')
+          if (-not (Get-Command py -ErrorAction SilentlyContinue)) { $python = @('python') }
+          $rest = @($python | Select-Object -Skip 1)
+          & $python[0] @rest -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python[0] @rest -m tools.blackbox
+          exit $LASTEXITCODE

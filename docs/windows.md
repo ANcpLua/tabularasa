@@ -96,6 +96,8 @@ Migrationen und Beispieldaten aus und meldet lokal als `developer` an.
 Läuft der Runner ohne `nuget.org`, die lokale Paketquelle in `%APPDATA%\NuGet\NuGet.Config` des Runner-Kontos
 hinterlegen (nicht im Checkout-Ordner, da `git clean -ffdx` diesen bereinigt).
 
+Ohne Runner mit dem Label `windows` bleibt der Lauf auf „wartend“ stehen. Das ist kein Fehler im Code.
+
 ## Prüfstand
 
 Auf macOS mit `pwsh` 7.7 und `.NET SDK 11.0.101` geprüft: `pakete.ps1` (Sammeln, `-Use`, Offline-Restore,
