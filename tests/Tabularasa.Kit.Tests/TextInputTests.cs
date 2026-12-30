@@ -176,9 +176,11 @@ public sealed class TextInputTests
     {
         var withOffset = Value(TextInput.ParseDateTimeOffset("2026-12-31T14:30:00+01:00"));
         Assert.AreEqual(new DateTimeOffset(2026, 12, 31, 14, 30, 0, TimeSpan.FromHours(1)), withOffset);
+        Assert.AreEqual(TimeSpan.FromHours(1), withOffset.Offset); // AreEqual above compares the moment only
 
         var utc = Value(TextInput.ParseDateTimeOffset("2026-12-31T14:30:00Z"));
         Assert.AreEqual(new DateTimeOffset(2026, 12, 31, 14, 30, 0, TimeSpan.Zero), utc);
+        Assert.AreEqual(TimeSpan.Zero, utc.Offset);
 
         Assert.AreEqual(ErrorKind.Validation, Failure(TextInput.ParseDateTimeOffset("2026-12-31T14:30:00")).Kind);
         Assert.AreEqual(ErrorKind.Validation, Failure(TextInput.ParseDateTimeOffset("31.12.2026 14:30")).Kind);

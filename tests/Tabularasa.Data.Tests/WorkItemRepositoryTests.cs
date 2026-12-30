@@ -8,10 +8,13 @@ public abstract class WorkItemRepositoryTests : DatabaseTestBase
 {
     private WorkItemRepository Repository => new(Database.Factory);
 
+    // Bug caught: an UPDATE or DELETE whose WHERE is missing or too wide, so that it hits the row beside it as well.
     [TestMethod]
     public async Task Repository_WritesReadsChangesAndDeletes()
     {
         await MigrateAsync();
+        var beside = WorkItem.Create("US-99", "Bleibt, wie es ist", DateTimeOffset.UnixEpoch);
+        await Repository.TryAddAsync(beside, TestContext.CancellationToken);
         var item = WorkItem.Create("US-100", "Erster Durchstich", new DateTimeOffset(2026, 12, 29, 18, 0, 0, TimeSpan.Zero));
 
         Assert.IsTrue(await Repository.TryAddAsync(item, TestContext.CancellationToken));
@@ -26,6 +29,7 @@ public abstract class WorkItemRepositoryTests : DatabaseTestBase
 
         Assert.IsTrue(await Repository.DeleteAsync(item.Id, TestContext.CancellationToken));
         Assert.IsFalse(await Repository.DeleteAsync(item.Id, TestContext.CancellationToken));
+        Assert.AreEqual(beside, Assert.ContainsSingle((await SearchAsync(new WorkItemFilter())).Items));
     }
 
     // Bug caught: one old row that breaks a rule of today takes the whole list down.
@@ -39,7 +43,7 @@ public abstract class WorkItemRepositoryTests : DatabaseTestBase
 
         Assert.IsTrue(await Repository.TryAddAsync(old, TestContext.CancellationToken));
 
-        Assert.AreEqual(old.Id, Assert.ContainsSingle((await SearchAsync(new WorkItemFilter())).Items).Id);
+        Assert.AreEqual(old, Assert.ContainsSingle((await SearchAsync(new WorkItemFilter())).Items));
     }
 
     [TestMethod]

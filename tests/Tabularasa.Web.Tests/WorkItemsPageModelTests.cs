@@ -37,10 +37,11 @@ public sealed class WorkItemsPageModelTests
         await model.SearchAsync(TestContext.CancellationToken);
 
         Assert.AreEqual(1, model.Page);
-        var query = stub.Requests[^1].Uri.Query;
-        Assert.Contains("page=1", query);
-        Assert.Contains("status=Open", query);
-        Assert.Contains("text=US-1", query);
+        // Each part as a whole: "text=US-1" also stands in "text=US-1%20%20", and "page=1" in "page=12".
+        Assert.AreSequenceEqual(
+            ["page=1", "pageSize=10", "status=Open", "text=US-1"],
+            stub.Requests[^1].Uri.Query.TrimStart('?').Split('&'),
+            SequenceOrder.InAnyOrder);
     }
 
     // Bug caught: off-by-one TotalPages calculation or issuing requests for out-of-range page numbers.

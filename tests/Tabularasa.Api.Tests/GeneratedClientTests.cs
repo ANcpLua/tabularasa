@@ -20,7 +20,8 @@ public sealed class GeneratedClientTests : IDisposable
 
         var created = await workItems.PostAsync(
             new CreateWorkItemRequest { Code = "US-1", Title = "Erfassen" }, cancellationToken: TestContext.CancellationToken);
-        Assert.AreEqual(("US-1", WorkItemStatusDto.Open, 1), (created!.Code, created.Status, created.Version));
+        Assert.AreEqual(
+            ("US-1", "Erfassen", WorkItemStatusDto.Open, 1), (created!.Code, created.Title, created.Status, created.Version));
 
         var moved = await workItems[created.Id!.Value].Status.PutAsync(
             new ChangeWorkItemStatusRequest { Status = WorkItemStatusDto.Done, ExpectedVersion = 1 },
@@ -45,6 +46,6 @@ public sealed class GeneratedClientTests : IDisposable
             new CreateWorkItemRequest { Code = " ", Title = "x" }, cancellationToken: TestContext.CancellationToken));
 
         Assert.AreEqual((int)HttpStatusCode.BadRequest, error.ResponseStatusCode);
-        Assert.Contains("Code", error.Errors!.AdditionalData.Keys);
+        Assert.AreSequenceEqual(["Code"], error.Errors!.AdditionalData.Keys);
     }
 }

@@ -63,8 +63,7 @@ public abstract class DatabaseTests : DatabaseTestBase
             TestContext.CancellationToken);
 
         var retry = await Runner.ApplyMigrationsAsync(localMigrations, TestContext.CancellationToken);
-        Assert.HasCount(1, retry);
-        Assert.AreEqual("002_broken.sql", retry[0]);
+        Assert.AreSequenceEqual(["002_broken.sql"], retry);
     }
 
     // Bug caught: applying a backfilled migration inserted before an already-applied number, or half-applying later files first.
@@ -141,10 +140,8 @@ public abstract class DatabaseTests : DatabaseTestBase
         var openItems = (await SearchAsync(new WorkItemFilter(WorkItemStatus.Open))).Items;
         var doneItems = (await SearchAsync(new WorkItemFilter(WorkItemStatus.Done))).Items;
 
-        Assert.HasCount(1, openItems);
-        Assert.AreEqual("US-001", openItems[0].Code);
-        Assert.HasCount(1, doneItems);
-        Assert.AreEqual("US-002", doneItems[0].Code);
+        Assert.AreSequenceEqual(["US-001"], openItems.Select(static item => item.Code));
+        Assert.AreSequenceEqual(["US-002"], doneItems.Select(static item => item.Code));
     }
 
     // Bug caught: a repository opening its own connection instead of joining the active DbTransactionScope, leaving step 1 committed on abort.

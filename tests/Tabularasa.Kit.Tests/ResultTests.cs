@@ -137,7 +137,7 @@ public sealed class ResultTests
         Assert.AreEqual(ErrorKind.Validation, error.Kind);
         Assert.AreSequenceEqual(["too short", "must be uppercase"], error.Fields["Code"]);
         Assert.AreSequenceEqual(["must be positive"], error.Fields["Amount"]);
-        Assert.IsFalse(error.Fields.ContainsKey("Title"));
+        Assert.AreSequenceEqual(["Code", "Amount"], error.Fields.Keys, SequenceOrder.InAnyOrder);
 
         var succeeded = Result.Validate(static () => "ok", ("Code", null), ("Title", null));
         Assert.AreEqual("ok", Assert.IsInstanceOfType<Result<string>.Success>(succeeded).Value);

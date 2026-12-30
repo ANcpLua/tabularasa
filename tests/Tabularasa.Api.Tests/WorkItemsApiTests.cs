@@ -18,16 +18,19 @@ public sealed class WorkItemsApiTests : IDisposable
 
     public void Dispose() => _api.Dispose();
 
+    // Bug caught: a field that the mapper forgets or fills from another one. The whole DTO is compared, not a few fields.
     [TestMethod]
     public async Task AWorkItem_IsCreatedReadMovedAndDeleted()
     {
         using var http = _api.CreateClient();
+        var before = DateTimeOffset.UtcNow;
 
         using var createResponse = await http.PostAsJsonAsync(
             "/api/work-items", new CreateWorkItemRequest("US-1", "Erfassen"), s_json, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Created, createResponse.StatusCode);
         var created = await createResponse.Content.ReadFromJsonAsync<WorkItemDto>(s_json, TestContext.CancellationToken);
-        Assert.AreEqual(("US-1", WorkItemStatusDto.Open, 1), (created!.Code, created.Status, created.Version));
+        Assert.AreEqual(new WorkItemDto(created!.Id, "US-1", "Erfassen", WorkItemStatusDto.Open, created.CreatedUtc, 1), created);
+        Assert.IsInRange(before, DateTimeOffset.UtcNow, created.CreatedUtc);
 
         using var moveResponse = await http.PutAsJsonAsync(
             $"/api/work-items/{created.Id}/status",
@@ -36,12 +39,15 @@ public sealed class WorkItemsApiTests : IDisposable
             TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, moveResponse.StatusCode);
         var moved = await moveResponse.Content.ReadFromJsonAsync<WorkItemDto>(s_json, TestContext.CancellationToken);
-        Assert.AreEqual((WorkItemStatusDto.Done, 2), (moved!.Status, moved.Version));
+        Assert.AreEqual(created with { Status = WorkItemStatusDto.Done, Version = 2 }, moved);
+
+        Assert.AreEqual(moved, await http.GetFromJsonAsync<WorkItemDto>(
+            $"/api/work-items/{created.Id}", s_json, TestContext.CancellationToken));
 
         var page = await http.GetFromJsonAsync<WorkItemPageDto>(
-            "/api/work-items?text=erfass", s_json, TestContext.CancellationToken);
-        Assert.AreEqual(1L, page!.TotalCount);
-        Assert.AreEqual(created.Id, Assert.ContainsSingle(page.Items).Id);
+            "/api/work-items?text=erfass&page=1&pageSize=5", s_json, TestContext.CancellationToken);
+        Assert.AreEqual((1L, 1, 5), (page!.TotalCount, page.Page, page.PageSize));
+        Assert.AreEqual(moved, Assert.ContainsSingle(page.Items));
 
         using var deleteResponse = await http.DeleteAsync(
             $"/api/work-items/{created.Id}", TestContext.CancellationToken);
@@ -61,6 +67,6 @@ public sealed class WorkItemsApiTests : IDisposable
             "/api/work-items", new CreateWorkItemRequest(" ", "x"), s_json, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
         var error = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(s_json, TestContext.CancellationToken);
-        Assert.Contains("Code", error!.Errors.Keys);
+        Assert.AreSequenceEqual(["Code"], error!.Errors.Keys);
     }
 }

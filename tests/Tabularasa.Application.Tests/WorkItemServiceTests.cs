@@ -26,13 +26,39 @@ public sealed class WorkItemServiceTests
         Assert.AreEqual(item, await _repository.GetByIdAsync(item.Id, TestContext.CancellationToken));
     }
 
+    // Bug caught: local time in the database, where the list is sorted by the text of it. AreEqual on two
+    // DateTimeOffset compares the moment only, so the offset needs an assertion of its own.
     [TestMethod]
-    public async Task Create_NamesEveryFieldThatIsNotValid()
+    public void Create_KeepsTheTimeInUtc()
     {
-        var error = Failure(await _service.CreateAsync(null, new string('x', WorkItem.MaxTitleLength + 1), TestContext.CancellationToken));
+        var item = WorkItem.Create("US-1", "Erfassen", s_now.ToOffset(TimeSpan.FromHours(1)));
+
+        Assert.AreEqual(s_now, item.CreatedUtc);
+        Assert.AreEqual(TimeSpan.Zero, item.CreatedUtc.Offset);
+    }
+
+    // Bug caught: a copied rule that checks one field and blames another, or blames one that is fine.
+    [TestMethod]
+    [DataRow(null, "x", "Code")]
+    [DataRow("US-1", " ", "Title")]
+    [DataRow(null, null, "Code", "Title")]
+    public async Task Create_NamesExactlyTheFieldsThatAreNotValid(string? code, string? title, params string[] expected)
+    {
+        var error = Failure(await _service.CreateAsync(code, title, TestContext.CancellationToken));
 
         Assert.AreEqual(ErrorKind.Validation, error.Kind);
-        Assert.AreSequenceEqual(["Code", "Title"], error.Fields.Keys.Order());
+        Assert.AreSequenceEqual(expected, error.Fields.Keys, SequenceOrder.InAnyOrder);
+    }
+
+    // Bug caught: a limit that is off by one, so that the database cuts the text or refuses it.
+    [TestMethod]
+    public void Check_AllowsTheLongestTextAndNotOneMore()
+    {
+        Assert.IsEmpty(WorkItem.Check(new string('x', WorkItem.MaxCodeLength), new string('x', WorkItem.MaxTitleLength)));
+        Assert.AreSequenceEqual(
+            ["Code", "Title"],
+            WorkItem.Check(new string('x', WorkItem.MaxCodeLength + 1), new string('x', WorkItem.MaxTitleLength + 1)).Keys,
+            SequenceOrder.InAnyOrder);
     }
 
     [TestMethod]
