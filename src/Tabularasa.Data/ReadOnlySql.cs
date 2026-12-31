@@ -57,7 +57,7 @@ internal static class ReadOnlySql
 
             if (dialect == SqlDialect.SqlServer)
             {
-                if (token.Is(":") && !IsDoubleColon(tokens, i))
+                if (token.Is(":") && parenDepth == 0 && !IsDoubleColon(tokens, i)) // JSON_OBJECT('id':1) is none
                 {
                     throw new InvalidOperationException("Read-only queries cannot contain a label ':'.");
                 }
@@ -107,7 +107,7 @@ internal static class ReadOnlySql
 
     private static bool IsOffsetFetch(List<Token> tokens, int index)
     {
-        if (index < 4 || !tokens[index - 1].Is("ROWS"))
+        if (index < 4 || !(tokens[index - 1].Is("ROWS") || tokens[index - 1].Is("ROW")))
         {
             return false;
         }
@@ -201,8 +201,7 @@ internal static class ReadOnlySql
 
         if (before.Is("$"))
         {
-            return dialect != SqlDialect.SqlServer
-                || (index >= 2 && before.Glued && tokens[index - 2].Kind == Kind.Word);
+            return dialect != SqlDialect.SqlServer;
         }
 
         if (before.Is("."))
@@ -269,7 +268,7 @@ internal static class ReadOnlySql
                 };
                 kind = Kind.Word;
             }
-            else if (dialect == SqlDialect.SqlServer && TryReadSqlServerMoney(sql, i, glued, tokens, out var moneyEnd))
+            else if (dialect == SqlDialect.SqlServer && TryReadSqlServerMoney(sql, i, out var moneyEnd))
             {
                 i = moneyEnd;
                 kind = Kind.Number;
@@ -321,38 +320,26 @@ internal static class ReadOnlySql
         string.CompareOrdinal(sql, index, text, 0, text.Length) == 0;
 
     /// <summary>
-    /// Reads a SQL Server money literal: any Unicode currency symbol (<c>\p{Sc}</c>), optional SQL Server whitespace,
-    /// and digits and/or a decimal point without scientific notation (<c>$0EXEC</c>, <c>$.DELETE</c>, <c>€0EXEC</c>).
+    /// Reads a money literal the way SQL Server 2022 does: a currency symbol (<c>\p{Sc}</c>, or the backslash, which counts
+    /// as one there), spaces and no other gap, a sign, digits, a dot, never an exponent. The sign needs no digit behind it:
+    /// <c>$-</c> is 0.00, so <c>SELECT $--1 DELETE FROM t</c> holds no comment and deletes.
     /// </summary>
-    private static bool TryReadSqlServerMoney(string sql, int start, bool glued, List<Token> tokens, out int end)
+    private static bool TryReadSqlServerMoney(string sql, int start, out int end)
     {
-        var c = sql[start];
-        if (char.GetUnicodeCategory(c) != UnicodeCategory.CurrencySymbol
-            || (c == '$' && glued && tokens.Count > 0 && tokens[^1].Kind == Kind.Word))
+        end = start;
+        if (sql[start] != '\\' && char.GetUnicodeCategory(sql[start]) != UnicodeCategory.CurrencySymbol)
         {
-            end = start;
             return false;
         }
 
-        var j = start + 1;
-        while (j < sql.Length && IsSpace(sql[j], SqlDialect.SqlServer))
+        var i = EndOf(sql, start + 1, static c => c == ' ');
+        if (i == sql.Length || !(sql[i] is '+' or '-' or '.' || char.IsAsciiDigit(sql[i])))
         {
-            j++;
-        }
-
-        if (j >= sql.Length || !(char.IsAsciiDigit(sql[j]) || sql[j] == '.'))
-        {
-            end = start;
             return false;
         }
 
-        j = EndOf(sql, j, char.IsAsciiDigit);
-        if (j < sql.Length && sql[j] == '.')
-        {
-            j = EndOf(sql, j + 1, char.IsAsciiDigit);
-        }
-
-        end = j;
+        i = EndOf(sql, sql[i] is '+' or '-' ? i + 1 : i, char.IsAsciiDigit);
+        end = i < sql.Length && sql[i] == '.' ? EndOf(sql, i + 1, char.IsAsciiDigit) : i;
         return true;
     }
 
@@ -361,7 +348,13 @@ internal static class ReadOnlySql
         var i = start;
         if (sql[i] == '0' && i + 1 < sql.Length && sql[i + 1] is 'x' or 'X')
         {
-            return EndOf(sql, i + 2, char.IsAsciiHexDigit);
+            i = EndOf(sql, i + 2, char.IsAsciiHexDigit);
+            while (dialect == SqlDialect.SqlServer && (StartsWith(sql, i, "\\\n") || StartsWith(sql, i, "\\\r\n")))
+            {
+                i = EndOf(sql, sql.IndexOf('\n', i) + 1, char.IsAsciiHexDigit); // a backslash carries it into the next line
+            }
+
+            return i;
         }
 
         i = EndOf(sql, i, char.IsAsciiDigit);

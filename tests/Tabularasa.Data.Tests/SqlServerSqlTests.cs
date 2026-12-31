@@ -146,8 +146,9 @@ public sealed class SqlServerSqlTests
         Assert.ThrowsExactly<InvalidOperationException>(() => ReadOnlySql.Ensure(sql, SqlDialect.SqlServer));
     }
 
-    // Bug caught: live SQL Server 2022 reads any Unicode currency symbol plus optional space and digits/dot as a money literal
-    // (without scientific notation), so `$0EXEC`, `$.DELETE`, and `€0EXEC` are two statements even though ScriptDom 180.154.0 rejects them.
+    // Bug caught: live SQL Server 2022 reads a currency symbol, or a backslash, with spaces, a sign, digits and a dot behind it
+    // as one money literal, so `$0EXEC`, `$.DELETE`, and `€0EXEC` are two statements even though ScriptDom 180.154.0 rejects them.
+    // `$-` alone is 0.00, so `$--1` holds no comment. After a line break the literal is over, and there `--` is one.
     [TestMethod]
     [DataRow("SELECT $0EXEC ('DELETE FROM t')")]
     [DataRow("SELECT $1EXEC ('DELETE FROM t')")]
@@ -162,7 +163,23 @@ public sealed class SqlServerSqlTests
     [DataRow("SELECT €0EXEC ('DELETE FROM t')")]
     [DataRow("SELECT £.DELETE FROM t")]
     [DataRow("SELECT ¥ .DELETE FROM t")]
+    [DataRow("SELECT $--1 DELETE FROM t")]
+    [DataRow("SELECT $  --1 DELETE FROM t")]
+    [DataRow("SELECT €--1 EXEC ('DELETE FROM t')")]
+    [DataRow("SELECT \\--1 DELETE FROM t")]
+    [DataRow("SELECT \\-1DELETE FROM t")]
+    [DataRow("SELECT $\n--'\nDELETE FROM t --'")]
     public void ReadOnlyGuard_RefusesCommandsAfterSqlServerMoneyLiterals(string sql) =>
+        Assert.ThrowsExactly<InvalidOperationException>(() => ReadOnlySql.Ensure(sql, SqlDialect.SqlServer));
+
+    // Bug caught: with a backslash at the end of the line, a binary number goes on in the next one. The guard took what stood
+    // there for a name like eTRUNCATE, or for the number 1e-, and then it saw no comment and the quote behind it hid the DELETE.
+    [TestMethod]
+    [DataRow("SELECT 0x1\\\neTRUNCATE TABLE t")]
+    [DataRow("SELECT 0x1\\\n1e--'\nDELETE FROM t --'")]
+    [DataRow("SELECT 0x\\\r\n1e--'\nDELETE FROM t --'")]
+    [DataRow("SELECT 0x1\\\n\\\n1e--'\nDELETE FROM t --'")]
+    public void ReadOnlyGuard_ReadsABinaryNumberAcrossLines(string sql) =>
         Assert.ThrowsExactly<InvalidOperationException>(() => ReadOnlySql.Ensure(sql, SqlDialect.SqlServer));
 
     // Bug caught: the spelling nobody thought of. A row above is one idea, this puts everything behind everything, and
@@ -267,6 +284,9 @@ public sealed class SqlServerSqlTests
     [DataRow("WITH a AS (SELECT 1 AS x), b AS (SELECT 2 AS y) SELECT a.x, b.y FROM a JOIN b ON a.x = b.y")]
     [DataRow("SELECT 1 UNION SELECT 2 UNION ALL SELECT 3 INTERSECT SELECT 1 EXCEPT SELECT 4")]
     [DataRow("SELECT 1 FROM t ORDER BY id OFFSET 0 ROWS FETCH FIRST 5 ROWS ONLY")]
+    [DataRow("SELECT 1 FROM t ORDER BY id OFFSET 1 ROW FETCH NEXT 1 ROW ONLY")]
+    [DataRow("SELECT JSON_OBJECT('id':id, 'name':JSON_OBJECT('first':code)) FROM t")]
+    [DataRow("SELECT $-1.5 AS a, $2 AS b, 0x12\\\n34 AS raw FROM t")]
     [DataRow("SELECT code FROM t OPTION (USE\u0001HINT ('FORCE_LEGACY_CARDINALITY_ESTIMATION'))")]
     [DataRow("SELECT code FROM t OPTION (USE\u200BHINT ('FORCE_LEGACY_CARDINALITY_ESTIMATION'))")]
     [DataRow("SELECT code FROM t OPTION (USE HINT ('FORCE_LEGACY_CARDINALITY_ESTIMATION'))")]
