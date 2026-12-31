@@ -30,6 +30,21 @@ Das liest nur. Danach weißt du, welche Projekte es gibt, was davon ohne Support
 zusammengesetzt wird und wo die größten Brocken liegen. Die Datei enthält bis dahin ein [Beispiel](ist-inventar/00-technik.md) aus erfundenem Code.
 Verbindungszeichenfolgen nennt der Bericht mit Ort und ohne Inhalt. **Er gehört trotzdem nur in das private Repository.**
 
+Darf Claude Code den alten Code lesen (Abschnitt 0 zuerst), starte es im Ordner des alten Bestands ohne alles, was schreiben kann:
+
+```powershell
+cd C:\pfad\zum\alten\bestand
+claude --restricted --tools "Read,Grep,Glob" --strict-mcp-config
+```
+
+**Anders als das Inventar schickt es, was es liest, an den Anbieter des Modells**, auch Kennwörter und Kundendaten, die in den Dateien
+stehen. Dafür hat es keine Kommandozeile und kann nichts bearbeiten, und weder deine eigenen Einstellungen noch die aus dem alten Ordner
+gelten. Was `git log` oder ein vorhandenes Build-Protokoll sagt, gibst du ihm selbst.
+
+Ausprobiert am 31.12.2026 auf macOS mit Claude Code 2.1.358: Von 18 Schreibversuchen (Werkzeuge zum Bearbeiten, Befehle, Commit, Push, ein
+Unteragent) kam keiner durch. Auf Windows ist es noch nicht ausprobiert. **Der Plan-Modus ersetzt das nicht:** Ist in der Sitzung
+`bypassPermissions` freigeschaltet, führt Claude Code auch dort alle 18 ohne Nachfrage aus.
+
 ## 3. Fragen, die heute jemand beantworten kann
 
 - [ ] Wenn der Stand im Repository nicht kompiliert: Was läuft dann gerade, und aus welchem Stand wurde das gebaut?
