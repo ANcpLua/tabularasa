@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Tabularasa.Data;
 
 /// <summary>
@@ -19,10 +21,11 @@ internal static class ReadOnlySql
     /// </summary>
     internal static readonly IReadOnlySet<string> SqlServerCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "ADD", "ALTER", "BACKUP", "BEGIN", "CHECKPOINT", "CLOSE", "COMMIT", "CREATE", "DBCC", "DEALLOCATE", "DECLARE",
-        "DENY", "DROP", "EXEC", "EXECUTE", "GOTO", "GRANT", "IF", "KILL", "LINENO", "OPEN", "PRINT", "RAISERROR", "READTEXT",
-        "RECONFIGURE", "RESTORE", "RETURN", "REVERT", "REVOKE", "ROLLBACK", "SAVE", "SET", "SETUSER", "SHUTDOWN", "TRIGGER",
-        "TRUNCATE", "UPDATETEXT", "USE", "WAITFOR", "WHILE", "WRITETEXT", "RECEIVE", "CONVERSATION",
+        "ADD", "ALTER", "BACKUP", "BEGIN", "BREAK", "CHECKPOINT", "CLOSE", "COMMIT", "CONTINUE", "CREATE", "DBCC",
+        "DEALLOCATE", "DECLARE", "DENY", "DROP", "EXEC", "EXECUTE", "FETCH", "GOTO", "GRANT", "IF", "KILL", "LINENO",
+        "OPEN", "PRINT", "RAISERROR", "READTEXT", "RECONFIGURE", "RESTORE", "RETURN", "REVERT", "REVOKE", "ROLLBACK",
+        "SAVE", "SET", "SETUSER", "SHUTDOWN", "TRIGGER", "TRUNCATE", "UPDATETEXT", "USE", "WAITFOR", "WHILE",
+        "WRITETEXT", "RECEIVE", "CONVERSATION",
     };
 
     private enum Kind
@@ -42,18 +45,108 @@ internal static class ReadOnlySql
             throw new InvalidOperationException("Read-only queries must start with SELECT or WITH.");
         }
 
+        var parenDepth = 0;
+        var expectWithQuery = dialect == SqlDialect.SqlServer && tokens[0].Is("WITH");
         for (var i = 1; i < tokens.Count; i++)
         {
-            if (tokens[i].Is(";") && i < tokens.Count - 1)
+            var token = tokens[i];
+            if (token.Is(";") && i < tokens.Count - 1)
             {
                 throw new InvalidOperationException("Read-only queries may contain only a single SQL statement.");
             }
 
+            if (dialect == SqlDialect.SqlServer)
+            {
+                if (token.Is(":") && !IsDoubleColon(tokens, i))
+                {
+                    throw new InvalidOperationException("Read-only queries cannot contain a label ':'.");
+                }
+
+                if (parenDepth == 0 && token.Is("SELECT"))
+                {
+                    if (expectWithQuery && tokens[i - 1].Is(")"))
+                    {
+                        expectWithQuery = false;
+                    }
+                    else if (!IsAfterSetOperator(tokens, i))
+                    {
+                        throw new InvalidOperationException("Read-only queries may contain only a single SQL statement.");
+                    }
+                }
+            }
+
+            if (token.Is("("))
+            {
+                parenDepth++;
+            }
+            else if (token.Is(")") && parenDepth > 0)
+            {
+                parenDepth--;
+            }
+
             if (IsCommand(tokens, i, dialect))
             {
-                throw new InvalidOperationException($"Read-only queries cannot contain '{tokens[i].Text}'.");
+                throw new InvalidOperationException($"Read-only queries cannot contain '{token.Text}'.");
             }
         }
+    }
+
+    private static bool IsDoubleColon(List<Token> tokens, int index)
+    {
+        var gluedPrev = tokens[index].Glued && tokens[index - 1].Is(":");
+        var gluedNext = index + 1 < tokens.Count && tokens[index + 1].Glued && tokens[index + 1].Is(":");
+        return gluedPrev != gluedNext;
+    }
+
+    private static bool IsAfterSetOperator(List<Token> tokens, int index)
+    {
+        var before = tokens[index - 1];
+        return before.Is("UNION") || before.Is("INTERSECT") || before.Is("EXCEPT")
+            || (before.Is("ALL") && index >= 2 && tokens[index - 2].Is("UNION"));
+    }
+
+    private static bool IsOffsetFetch(List<Token> tokens, int index)
+    {
+        if (index < 4 || !tokens[index - 1].Is("ROWS"))
+        {
+            return false;
+        }
+
+        var after = index + 1 < tokens.Count ? tokens[index + 1] : default;
+        if (!after.Is("NEXT") && !after.Is("FIRST"))
+        {
+            return false;
+        }
+
+        var value = index + 2 < tokens.Count ? tokens[index + 2] : default;
+        if (value.Is("FROM") || value.Is("GLOBAL") || value.Is("INTO"))
+        {
+            return false;
+        }
+
+        var depth = 0;
+        for (var i = index - 2; i >= 0; i--)
+        {
+            if (tokens[i].Is(")"))
+            {
+                depth++;
+            }
+            else if (tokens[i].Is("("))
+            {
+                if (depth == 0)
+                {
+                    return false;
+                }
+
+                depth--;
+            }
+            else if (depth == 0 && tokens[i].Is("OFFSET"))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsCommand(List<Token> tokens, int index, SqlDialect dialect)
@@ -61,7 +154,7 @@ internal static class ReadOnlySql
         var token = tokens[index];
         var before = tokens[index - 1];
         var after = index + 1 < tokens.Count ? tokens[index + 1] : default;
-        if (token.Kind != Kind.Word || IsName(token, before, dialect))
+        if (token.Kind != Kind.Word || IsName(tokens, index, dialect))
         {
             return false;
         }
@@ -78,15 +171,48 @@ internal static class ReadOnlySql
             return s_writes.Contains(token.Text);
         }
 
+        if (token.Is("FETCH") && IsOffsetFetch(tokens, index))
+        {
+            return false;
+        }
+
         // NEXT VALUE FOR takes a number from a sequence, and it is gone. FETCH NEXT and a column "value" are fine.
         return s_writes.Contains(token.Text) || SqlServerCommands.Contains(token.Text)
             || (token.Is("VALUE") && before.Is("NEXT"));
     }
 
-    /// <summary>t.set and @update are names. On SQL Server a colon ends a label, and what follows is the next command.</summary>
-    private static bool IsName(Token token, Token before, SqlDialect dialect) =>
-        token.Glued
-        && (before.Is(".") || before.Is("@") || before.Is("$") || (before.Is(":") && dialect != SqlDialect.SqlServer));
+    /// <summary>
+    /// t.set and @update are names. On SQL Server a colon ends a label, standalone `$` starts a money literal, and only
+    /// a word, quoted name, or `)` before `.` qualifies a column or method (`$.DELETE` and `1..DELETE` do not).
+    /// </summary>
+    private static bool IsName(List<Token> tokens, int index, SqlDialect dialect)
+    {
+        var token = tokens[index];
+        var before = tokens[index - 1];
+        if (!token.Glued)
+        {
+            return false;
+        }
+
+        if (before.Is("@") || (before.Is(":") && dialect != SqlDialect.SqlServer))
+        {
+            return true;
+        }
+
+        if (before.Is("$"))
+        {
+            return dialect != SqlDialect.SqlServer
+                || (index >= 2 && before.Glued && tokens[index - 2].Kind == Kind.Word);
+        }
+
+        if (before.Is("."))
+        {
+            return dialect != SqlDialect.SqlServer
+                || (index >= 2 && (tokens[index - 2].Kind is Kind.Word or Kind.Quoted || tokens[index - 2].Is(")")));
+        }
+
+        return false;
+    }
 
     private static List<Token> Split(string sql, SqlDialect dialect)
     {
@@ -133,12 +259,20 @@ internal static class ReadOnlySql
                 i = EndOfQuote(sql, i, c == '[' ? ']' : c, escapes);
                 kind = Kind.Quoted;
             }
-            else if (dialect == SqlDialect.PostgreSql ? IsPostgreSqlNameStart(c) : char.IsLetter(c) || c == '_')
+            else if (IsNameStart(c, dialect))
             {
-                i = dialect == SqlDialect.PostgreSql
-                    ? EndOf(sql, i, static c => IsPostgreSqlNameStart(c) || char.IsAsciiDigit(c) || c == '$')
-                    : EndOf(sql, i, static c => char.IsLetterOrDigit(c) || c == '_');
+                i = dialect switch
+                {
+                    SqlDialect.PostgreSql => EndOf(sql, i, static ch => IsPostgreSqlNameStart(ch) || char.IsAsciiDigit(ch) || ch == '$'),
+                    SqlDialect.SqlServer => EndOf(sql, i, static ch => char.IsLetterOrDigit(ch) || ch is '_' or '@' or '$' or '#'),
+                    _ => EndOf(sql, i, static ch => char.IsLetterOrDigit(ch) || ch == '_'),
+                };
                 kind = Kind.Word;
+            }
+            else if (dialect == SqlDialect.SqlServer && TryReadSqlServerMoney(sql, i, glued, tokens, out var moneyEnd))
+            {
+                i = moneyEnd;
+                kind = Kind.Number;
             }
             else if (char.IsAsciiDigit(c))
             {
@@ -160,10 +294,22 @@ internal static class ReadOnlySql
 
     /// <summary>
     /// PostgreSQL knows only the six spaces of ASCII. Every other character beyond ASCII belongs to a name there, a
-    /// no-break space and a euro sign too.
+    /// no-break space and a euro sign too. SQL Server 2022 also separates tokens on ASCII control characters (0x00..0x20)
+    /// and U+200B, so <c>NEXT\u0001VALUE</c> and <c>NEXT\u200BVALUE</c> read as two words there.
     /// </summary>
-    private static bool IsSpace(char c, SqlDialect dialect) =>
-        dialect == SqlDialect.PostgreSql ? c is ' ' or (>= '\t' and <= '\r') : char.IsWhiteSpace(c);
+    private static bool IsSpace(char c, SqlDialect dialect) => dialect switch
+    {
+        SqlDialect.PostgreSql => c is ' ' or (>= '\t' and <= '\r'),
+        SqlDialect.SqlServer => c is <= ' ' or '\u200B' || char.IsWhiteSpace(c),
+        _ => char.IsWhiteSpace(c),
+    };
+
+    private static bool IsNameStart(char c, SqlDialect dialect) => dialect switch
+    {
+        SqlDialect.PostgreSql => IsPostgreSqlNameStart(c),
+        SqlDialect.SqlServer => char.IsLetter(c) || c is '_' or '@' or '#',
+        _ => char.IsLetter(c) || c == '_',
+    };
 
     /// <summary>
     /// What a name or the tag of a dollar quote begins with in PostgreSQL. A name may go on with digits and $, so the $$ in
@@ -173,6 +319,42 @@ internal static class ReadOnlySql
 
     private static bool StartsWith(string sql, int index, string text) =>
         string.CompareOrdinal(sql, index, text, 0, text.Length) == 0;
+
+    /// <summary>
+    /// Reads a SQL Server money literal: any Unicode currency symbol (<c>\p{Sc}</c>), optional SQL Server whitespace,
+    /// and digits and/or a decimal point without scientific notation (<c>$0EXEC</c>, <c>$.DELETE</c>, <c>€0EXEC</c>).
+    /// </summary>
+    private static bool TryReadSqlServerMoney(string sql, int start, bool glued, List<Token> tokens, out int end)
+    {
+        var c = sql[start];
+        if (char.GetUnicodeCategory(c) != UnicodeCategory.CurrencySymbol
+            || (c == '$' && glued && tokens.Count > 0 && tokens[^1].Kind == Kind.Word))
+        {
+            end = start;
+            return false;
+        }
+
+        var j = start + 1;
+        while (j < sql.Length && IsSpace(sql[j], SqlDialect.SqlServer))
+        {
+            j++;
+        }
+
+        if (j >= sql.Length || !(char.IsAsciiDigit(sql[j]) || sql[j] == '.'))
+        {
+            end = start;
+            return false;
+        }
+
+        j = EndOf(sql, j, char.IsAsciiDigit);
+        if (j < sql.Length && sql[j] == '.')
+        {
+            j = EndOf(sql, j + 1, char.IsAsciiDigit);
+        }
+
+        end = j;
+        return true;
+    }
 
     private static int ReadNumber(string sql, int start, SqlDialect dialect)
     {
@@ -198,8 +380,8 @@ internal static class ReadOnlySql
                     return EndOf(sql, exponent + 1, char.IsAsciiDigit);
                 }
 
-                // T-SQL treats bare `1e` as a float literal (`SELECT 1eDELETE t` is two statements).
-                return dialect == SqlDialect.SqlServer ? i + 1 : i;
+                // T-SQL treats bare `1e`, `1e-`, and `1e+` as float literals, so `SELECT 1e--1 DELETE t` has no comment.
+                return dialect == SqlDialect.SqlServer ? exponent + 1 : i;
             }
 
             if (exponent < sql.Length && char.IsAsciiDigit(sql[exponent]))

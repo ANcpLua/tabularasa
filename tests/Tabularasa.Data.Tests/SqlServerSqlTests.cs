@@ -94,6 +94,17 @@ public sealed class SqlServerSqlTests
     [DataRow("SELECT .5DELETE FROM t")]
     [DataRow("SELECT 1e5DELETE FROM t")]
     [DataRow("SELECT 1eDELETE FROM t")]
+    [DataRow("SELECT 1e--1 DELETE FROM t")]
+    [DataRow("SELECT 1E--1 DELETE FROM t")]
+    [DataRow("SELECT 1.e--1 DELETE FROM t")]
+    [DataRow("SELECT 1.0e--1 DELETE FROM t")]
+    [DataRow("SELECT .5e--1 DELETE FROM t")]
+    [DataRow("SELECT 0e--1 DELETE FROM t")]
+    [DataRow("SELECT 1e--1 SHUTDOWN")]
+    [DataRow("SELECT 1b$1e--1N'\nTRUNCATE TABLE t SELECT 1 AS b$1e--1N'\n")]
+    [DataRow("SELECT 1 AS #1e--1N'\r\nDROP TABLE t SELECT 1 AS #1e--1N'\r\n")]
+    [DataRow("SELECT @1e--1N'\nDELETE FROM t SELECT @1e--1N'\n")]
+    [DataRow("SELECT 1 AS a$1e--1'\nDELETE FROM t --'")]
     [DataRow("SELECT 1.5e-3DELETE FROM t")]
     [DataRow("SELECT 1.e2DELETE FROM t")]
     [DataRow("SELECT 0x1FTRUNCATE TABLE t")]
@@ -103,6 +114,16 @@ public sealed class SqlServerSqlTests
     [DataRow("SELECT @/**/DELETE FROM t")]
     [DataRow("SELECT 1 AS a x:DELETE FROM t")]
     [DataRow("SELECT 1 AS a x: DELETE FROM t")]
+    [DataRow("SELECT 1 AS a x: THROW 50000, 'boom', 1")]
+    [DataRow("SELECT 1 AS a x: WITH c AS (SELECT 1 AS y) SELECT * FROM c")]
+    [DataRow("SELECT 1f:SELECT 2")]
+    [DataRow("SELECT 1 FETCH NEXT FROM c")]
+    [DataRow("SELECT 1 FROM t AS rows FETCH NEXT FROM c")]
+    [DataRow("SELECT 1 FROM t ORDER BY id OFFSET 0 ROWS FETCH NEXT 1 ROWS ONLY FETCH NEXT FROM c")]
+    [DataRow("SELECT 1 BREAK")]
+    [DataRow("SELECT 1 CONTINUE")]
+    [DataRow("SELECT 1 SELECT 2")]
+    [DataRow("WITH c AS (SELECT 1 AS id) SELECT id FROM c SELECT 2")]
     [DataRow("SELECT 1 AS a DISABLE TRIGGER x ON t")]
     [DataRow("SELECT 1 AS a BACKUP DATABASE d TO DISK = 'x'")]
     [DataRow("SELECT 1 AS a RESTORE DATABASE d FROM DISK = 'x'")]
@@ -124,6 +145,25 @@ public sealed class SqlServerSqlTests
 
         Assert.ThrowsExactly<InvalidOperationException>(() => ReadOnlySql.Ensure(sql, SqlDialect.SqlServer));
     }
+
+    // Bug caught: live SQL Server 2022 reads any Unicode currency symbol plus optional space and digits/dot as a money literal
+    // (without scientific notation), so `$0EXEC`, `$.DELETE`, and `€0EXEC` are two statements even though ScriptDom 180.154.0 rejects them.
+    [TestMethod]
+    [DataRow("SELECT $0EXEC ('DELETE FROM t')")]
+    [DataRow("SELECT $1EXEC ('DELETE FROM t')")]
+    [DataRow("SELECT $.5EXEC ('DELETE FROM t')")]
+    [DataRow("SELECT $.DELETE FROM t")]
+    [DataRow("SELECT $ 0EXEC ('DELETE FROM t')")]
+    [DataRow("SELECT $ .DELETE FROM t")]
+    [DataRow("SELECT +$.DELETE FROM t")]
+    [DataRow("SELECT -$.INSERT t VALUES (1)")]
+    [DataRow("SELECT $0.EXEC ('DELETE FROM t')")]
+    [DataRow("SELECT $0.0EXEC ('DELETE FROM t')")]
+    [DataRow("SELECT €0EXEC ('DELETE FROM t')")]
+    [DataRow("SELECT £.DELETE FROM t")]
+    [DataRow("SELECT ¥ .DELETE FROM t")]
+    public void ReadOnlyGuard_RefusesCommandsAfterSqlServerMoneyLiterals(string sql) =>
+        Assert.ThrowsExactly<InvalidOperationException>(() => ReadOnlySql.Ensure(sql, SqlDialect.SqlServer));
 
     // Bug caught: the spelling nobody thought of. A row above is one idea, this puts everything behind everything, and
     // SELECT 1DELETE..t would have shown up here. Microsoft's parser says what SQL Server runs.
@@ -204,9 +244,13 @@ public sealed class SqlServerSqlTests
 
     // Bug caught: a legacy query that takes the next number from a sequence and so uses it up.
     [TestMethod]
-    public void ReadOnlyGuard_RefusesToTakeANumberFromASequence()
+    [DataRow("SELECT NEXT VALUE FOR dbo.order_numbers")]
+    [DataRow("SELECT NEXT\u0000VALUE FOR dbo.order_numbers")]
+    [DataRow("SELECT NEXT\u0001VALUE FOR dbo.order_numbers")]
+    [DataRow("SELECT NEXT\u001FVALUE FOR dbo.order_numbers")]
+    [DataRow("SELECT NEXT\u200BVALUE FOR dbo.order_numbers")]
+    public void ReadOnlyGuard_RefusesToTakeANumberFromASequence(string sql)
     {
-        const string sql = "SELECT NEXT VALUE FOR dbo.order_numbers";
         ParseTSql(sql, sql);
 
         Assert.ThrowsExactly<InvalidOperationException>(() => ReadOnlySql.Ensure(sql, SqlDialect.SqlServer));
@@ -218,7 +262,13 @@ public sealed class SqlServerSqlTests
     [DataRow("SELECT 'it''s; delete', [a]]; delete], \"a\"\"; delete\", 7 / 2, 7 - 2 FROM t")]
     [DataRow("SELECT 1.5 AS price, .5 AS half, 0xBEEF AS raw, 1e5 AS big FROM t1 WHERE a2.b3 > 10.")]
     [DataRow("SELECT 0xBADD AS raw, 0xADD AS a, 0x1ADD AS b, 0xCADD AS c, 0xFADD AS d, 0x AS empty_bin")]
-    [DataRow("SELECT 1.5e-3 AS tiny, 1e+5 AS huge, 1.e2 AS dot_exp FROM t")]
+    [DataRow("SELECT 1.5e-3 AS tiny, 1e+5 AS huge, 1.e2 AS dot_exp, 1e--1 AS minus_neg, 1.e-1 AS dot_neg FROM t")]
+    [DataRow("SELECT hierarchyid::GetRoot().ToString(), geometry::Point(1, 2, 0).ToString()")]
+    [DataRow("WITH a AS (SELECT 1 AS x), b AS (SELECT 2 AS y) SELECT a.x, b.y FROM a JOIN b ON a.x = b.y")]
+    [DataRow("SELECT 1 UNION SELECT 2 UNION ALL SELECT 3 INTERSECT SELECT 1 EXCEPT SELECT 4")]
+    [DataRow("SELECT 1 FROM t ORDER BY id OFFSET 0 ROWS FETCH FIRST 5 ROWS ONLY")]
+    [DataRow("SELECT code FROM t OPTION (USE\u0001HINT ('FORCE_LEGACY_CARDINALITY_ESTIMATION'))")]
+    [DataRow("SELECT code FROM t OPTION (USE\u200BHINT ('FORCE_LEGACY_CARDINALITY_ESTIMATION'))")]
     [DataRow("SELECT code FROM t OPTION (USE HINT ('FORCE_LEGACY_CARDINALITY_ESTIMATION'))")]
     [DataRow("SELECT code FROM t OPTION (RECOMPILE, USE PLAN N'<x/>')")]
     [DataRow("SELECT a.id FROM a INNER MERGE JOIN b ON a.id = b.id OPTION (MERGE JOIN, MERGE UNION)")]
