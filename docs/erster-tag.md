@@ -7,6 +7,7 @@ Die Schritte 1 bis 5 gehen ohne Zugang zum Git-Server; gepusht wird, wenn es ihn
 
 - [ ] **„Darf ich hier selbst etwas installieren?“** `bootstrap.ps1` startet Installationen. Das soll niemanden überraschen, der die Rechner betreut.
 - [ ] Wo liegt der alte Bestand, und darf ich ihn auf diesen Laptop kopieren?
+- [ ] Darf eine KI ihn lesen? Was sie liest, geht an den Anbieter des Modells.
 
 Dann die Vorlage auf den Laptop holen und von der öffentlichen Adresse trennen: [windows.md](windows.md), Abschnitt 1.
 
